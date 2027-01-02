@@ -54,7 +54,14 @@ export function answerPageWatch(sse: SseBus, watches: PageWatches, a: PageWatchA
   }
   const key = [a.docId, headers['accept-language'] ?? '', a.target.href].join('\n');
   const channel = `${CHANNEL}${createHash('sha1').update(key).digest('hex')}`;
-  const page = { channel, docId: a.docId, target: a.target, headers, resolve: a.resolve };
+  const page: WatchedPage = {
+    channel,
+    docId: a.docId,
+    visitor: a.shareMember ?? a.shareId,
+    target: a.target,
+    headers,
+    resolve: a.resolve,
+  };
   if (!watches.open(page)) return new Response(null, { status: 204 });
   return openSseStream(
     sse,

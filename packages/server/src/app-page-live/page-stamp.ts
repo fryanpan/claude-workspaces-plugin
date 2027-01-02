@@ -56,7 +56,42 @@ export function servedStamp(status: number, h: Headers, text: string): string | 
   return pageStamp(h, Buffer.byteLength(text) > READ_MAX_BYTES ? null : text);
 }
 
-const TAG = /<!--[\s\S]*?-->|<(script|link)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const TAG_NAME = /<(script|link)\b/iy;
+const TAG_MARK = /["'>]/g;
+
+/** Each script and link tag as its name and attributes. One pass: a comment,
+ *  a quote or a tag that never closes takes the rest of the page, as it does
+ *  in a browser, where a pattern would try again from every later `<`. */
+function* tagsOf(html: string): Generator<[name: string, attrs: string]> {
+  for (let at = html.indexOf('<'); at >= 0; at = html.indexOf('<', at)) {
+    if (html.startsWith('<!--', at)) {
+      const end = html.indexOf('-->', at + 4);
+      if (end < 0) return;
+      at = end + 3;
+      continue;
+    }
+    TAG_NAME.lastIndex = at;
+    const name = TAG_NAME.exec(html)?.[1];
+    if (!name) {
+      at += 1;
+      continue;
+    }
+    const from = TAG_NAME.lastIndex;
+    let end = from;
+    for (;;) {
+      TAG_MARK.lastIndex = end;
+      const mark = TAG_MARK.exec(html);
+      if (!mark) return;
+      end = mark.index;
+      if (mark[0] === '>') break;
+      const close = html.indexOf(mark[0], end + 1);
+      if (close < 0) return;
+      end = close + 1;
+    }
+    yield [name, html.slice(from, end)];
+    at = end + 1;
+  }
+}
 
 /**
  * The scripts and stylesheets a page names in its own tags, as written, in
@@ -66,8 +101,7 @@ const TAG = /<!--[\s\S]*?-->|<(script|link)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 export function pageFiles(html: string): string[] {
   if (/<base\b/i.test(html)) return [];
   const out = new Set<string>();
-  for (const [, name, attrs = ''] of html.matchAll(TAG)) {
-    if (!name) continue;
+  for (const [name, attrs] of tagsOf(html)) {
     const tag = ` ${attrs}>`;
     const script = name.toLowerCase() === 'script';
     if (!script && !/(?:^|\s)stylesheet(?:\s|$)/i.test(attrOf(tag, 'rel') ?? '')) continue;

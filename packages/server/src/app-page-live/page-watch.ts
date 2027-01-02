@@ -14,7 +14,8 @@
  *     set only when the last has ended, so checks cannot pile up. A slow app
  *     is asked less often: the wait is at least four times the last check.
  *   - At most `PAGES_MAX` pages in all and `PAGES_PER_APP_MAX` of one app. A
- *     page past them is not watched.
+ *     page past them is not watched. Somebody from outside the board can hold
+ *     `PAGES_PER_VISITOR_MAX` of an app's, so that they cannot hold them all.
  *   - The time and the bytes of each request are `app-file.ts`'s.
  *   - A failing app is asked every five seconds at most, and no notice comes
  *     of it.
@@ -37,6 +38,9 @@ export const APP_PAGE_EVENT = 'app.page';
 
 export const PAGES_MAX = 48;
 export const PAGES_PER_APP_MAX = 12;
+/** Of one app, by one share or member: a page's query is part of its address,
+ *  so one reader can name as many pages as they like. */
+export const PAGES_PER_VISITOR_MAX = 6;
 const SLOWEST_MS = 5000;
 /** Failed readings after which a file that never answered is left out. */
 const MISSING_AFTER = 3;
@@ -55,6 +59,8 @@ export interface AppPageFrame {
 export interface WatchedPage {
   channel: string;
   docId: string;
+  /** The share or membership the reader came in by, or null for the board's own. */
+  visitor: string | null;
   /** The page's address on the dev server. */
   target: URL;
   headers: Record<string, string>;
@@ -92,6 +98,8 @@ interface Entry {
   running: AbortController | null;
   /** What the readers were last told, or null before a check since opening. */
   told: string | null;
+  /** A reader joined since the last check began. */
+  joined: boolean;
 }
 
 const waitFor = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -172,10 +180,13 @@ export function createPageWatches(deps: PageWatchDeps): PageWatches {
     let failed = 0;
     while (!signal.aborted) {
       const from = now();
+      const joined = e.joined;
+      e.joined = false;
       const ok = await check(e, signal);
       if (signal.aborted) return;
       failed = ok ? 0 : failed + 1;
-      if (ok) tell(e, false);
+      if (ok) tell(e, joined);
+      else if (joined) e.joined = true;
       // A page that never reads the same twice has no version to send.
       if (e.html.stamp.restless) return;
       const slow = Math.max(deps.tickMs * 2 ** Math.min(failed, 8), (now() - from) * 4);
@@ -187,24 +198,31 @@ export function createPageWatches(deps: PageWatchDeps): PageWatches {
     e.running?.abort();
     e.running = null;
     e.told = null;
+    e.joined = false;
     // Judged again for the next reader, who may come after it was mended.
     if (e.html.stamp.restless) entries.delete(e.page.channel);
   };
 
-  const openPages = (docId?: string): number => {
+  const openPages = (which: (p: WatchedPage) => boolean = () => true): number => {
     let n = 0;
-    for (const e of entries.values()) {
-      if (e.running && (docId === undefined || e.page.docId === docId)) n += 1;
-    }
+    for (const e of entries.values()) if (e.running && which(e.page)) n += 1;
     return n;
   };
+  const full = ({ docId, visitor }: WatchedPage): boolean =>
+    openPages() >= PAGES_MAX ||
+    openPages((p) => p.docId === docId) >= PAGES_PER_APP_MAX ||
+    (visitor !== null &&
+      openPages((p) => p.docId === docId && p.visitor === visitor) >= PAGES_PER_VISITOR_MAX);
 
   return {
     open(page) {
       const held = entries.get(page.channel);
       if (held?.running) return true;
-      if (openPages() >= PAGES_MAX || openPages(page.docId) >= PAGES_PER_APP_MAX) return false;
-      if (held) return true;
+      if (full(page)) return false;
+      if (held) {
+        held.page = page;
+        return true;
+      }
       if (entries.size >= PAGES_MAX) {
         for (const [channel, e] of entries) {
           if (e.running) continue;
@@ -219,6 +237,7 @@ export function createPageWatches(deps: PageWatchDeps): PageWatches {
         readers: 0,
         running: null,
         told: null,
+        joined: false,
       });
       return true;
     },
@@ -233,8 +252,10 @@ export function createPageWatches(deps: PageWatchDeps): PageWatches {
         const ctl = new AbortController();
         e.running = ctl;
         void run(e, ctl.signal);
-      } else if (joined && e.told !== null) {
-        tell(e, true);
+      } else if (joined) {
+        // Told by the next check, not from the last one: this reader may have
+        // been served a version saved since.
+        e.joined = true;
       }
     },
     active: () => openPages(),

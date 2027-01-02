@@ -47,6 +47,13 @@ describe('the files a page names', () => {
     expect(pageFiles(html)).toEqual(['a.css?v=1&b=2', 'm.js']);
   });
 
+  it('are read in one pass of a page that never closes what it opens', () => {
+    // Trying again from each of these would not end within the test's time.
+    for (const open of ['<!--', '<script "', "<link '", '<script ']) {
+      expect(pageFiles(`<script src="a.js"></script>${open.repeat(150_000)}`)).toEqual(['a.js']);
+    }
+  });
+
   it('lists none for a page with a base address', () => {
     expect(pageFiles('<base href="/x/"><script src="m.js"></script>')).toEqual([]);
   });

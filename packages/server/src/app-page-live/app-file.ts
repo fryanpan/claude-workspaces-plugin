@@ -12,6 +12,7 @@
  * nothing. Nothing here reports an outage: a page's own requests do that
  * (`app-outage.ts`).
  */
+import { createHash } from 'node:crypto';
 import { isHtmlResponse } from '../app-proxy.ts';
 import { READ_MAX_BYTES, pageStamp, validatorsOf } from './page-stamp.ts';
 import { SteadyStamp } from './steady-stamp.ts';
@@ -32,6 +33,7 @@ export interface ReadWith {
 
 interface Got {
   stamp: string;
+  /** Null past the cap, and for the same bytes as the last time. */
   text: string | null;
 }
 
@@ -41,6 +43,9 @@ export class AppFile {
   misses = 0;
   private validators: string | null = null;
   private heads = true;
+  /** The last body's bytes and the stamp they gave, so the same bytes again
+   *  are neither decoded nor searched. */
+  private body: { bytes: string; stamp: string } | null = null;
 
   constructor(
     readonly url: URL,
@@ -67,7 +72,7 @@ export class AppFile {
     if (!this.stamp.take(first.stamp, w.now())) return first.text;
     const second = await this.get(w);
     this.stamp.confirm(first.stamp, second?.stamp ?? null, w.now());
-    return (second ?? first).text;
+    return second?.text ?? first.text;
   }
 
   private async headSame(w: ReadWith): Promise<boolean> {
@@ -87,16 +92,23 @@ export class AppFile {
       await r.body?.cancel().catch(() => {});
       return null;
     }
-    let text: string | null;
+    let body: Buffer | null;
     try {
-      text = await readCapped(r);
+      body = await readCapped(r);
     } catch {
       return null;
     }
     // An empty answer is a file caught between its truncation and its write.
-    if (text === '') return null;
-    const stamp = pageStamp(r.headers, text);
+    if (body?.length === 0) return null;
+    // How a body is stamped depends on whether the server dates it.
+    const bytes = body
+      ? `${r.headers.has('last-modified')}${createHash('sha1').update(body).digest('hex')}`
+      : null;
+    const same = bytes !== null && this.body?.bytes === bytes ? this.body : null;
+    const text = body && !same ? new TextDecoder().decode(body) : null;
+    const stamp = same?.stamp ?? pageStamp(r.headers, text);
     if (stamp === null) return null;
+    this.body = bytes === null ? null : { bytes, stamp };
     const modified = Date.parse(r.headers.get('last-modified') ?? '');
     const sure = r.headers.has('etag') || w.now() - modified > FRESH_MS;
     this.validators = sure ? validatorsOf(r.headers) : null;
@@ -118,14 +130,14 @@ export class AppFile {
   }
 }
 
-/** The body as text, or null past the cap, where the rest is not read. */
-async function readCapped(r: Response): Promise<string | null> {
+/** The body, or null past the cap, where the rest is not read. */
+async function readCapped(r: Response): Promise<Buffer | null> {
   if (Number(r.headers.get('content-length') ?? 0) > READ_MAX_BYTES) {
     await r.body?.cancel();
     return null;
   }
   const reader = r.body?.getReader();
-  if (!reader) return '';
+  if (!reader) return Buffer.alloc(0);
   const parts: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -138,5 +150,5 @@ async function readCapped(r: Response): Promise<string | null> {
     }
     parts.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(parts));
+  return Buffer.concat(parts);
 }

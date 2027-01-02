@@ -66,6 +66,8 @@ afterEach(() => {
   window.name = '';
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('a page that hears a version', () => {
@@ -160,6 +162,30 @@ describe('a reader in the middle of something', () => {
     asks(s);
   });
 
+  it('is asked while a frame inside the page has the focus', () => {
+    const s = start();
+    const inner = document.createElement('iframe');
+    document.body.append(inner);
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(inner);
+    asks(s);
+  });
+
+  it('can press again when the page asked about leaving and they stayed', () => {
+    vi.useFakeTimers();
+    const s = start();
+    s.say({ stamp: 's2' });
+    expect(left).toEqual([null]);
+    vi.advanceTimersByTime(5000);
+    expect(window.name).toBe('');
+    const next = Stream.made.at(-1) as Stream;
+    expect(next).not.toBe(s);
+    next.say({ stamp: 's3' });
+    expect(left).toEqual([null]);
+    const line = document.querySelector(LINE) as HTMLElement;
+    line.shadowRoot?.querySelector('button')?.click();
+    expect(left).toEqual([null, null]);
+  });
+
   it('is asked while the app is talking with them', () => {
     const s = start();
     vi.stubGlobal('cwAppVoiceBusy', () => true);
@@ -173,6 +199,9 @@ describe('a reader in the middle of something', () => {
     field.value = 'Bob';
     byReader(field, 'input');
     asks(s);
+    // Says nothing of the page, so the line stays.
+    s.say({ files: {} });
+    expect(document.querySelector(LINE)).not.toBeNull();
     s.say({ stamp: 's1' });
     expect(document.querySelector(LINE)).toBeNull();
   });

@@ -14,8 +14,12 @@ import type { FeedbackWidgetEl } from '../widget.ts';
 
 const KEY = 'cw:live';
 const BOXES_MAX = 20;
-/** How long the page gets to grow back to where it was scrolled. */
+/** How long the page gets to grow back to where it was scrolled, once it has
+ *  loaded, and the longest it is waited for to load. */
 const RESTORE_MS = 2000;
+const LOAD_MS = 10_000;
+/** How many looks in a row, 50 ms apart, find a loaded page still in place. */
+const SETTLED = 6;
 const PANEL_MS = 10_000;
 
 export interface Kept {
@@ -114,10 +118,13 @@ export function takeKept(window: Window, at: string): Kept | null {
   };
 }
 
-/** Scroll back, for as long as the page is still growing to its height, and
- *  no longer than the reader leaves it alone. */
+/** Scroll back, and hold it there until the page has loaded and stayed put,
+ *  or the reader takes over. Once is not enough: a script that runs later and
+ *  adds a line higher up has the browser move the scroll by that line. */
 function scrollBack(window: Window, scrolls: Kept['scrolls']): void {
-  const until = window.performance.now() + RESTORE_MS;
+  const giveUp = window.performance.now() + LOAD_MS;
+  let until = Number.POSITIVE_INFINITY;
+  let settled = 0;
   let taken = false;
   const take = (): void => {
     taken = true;
@@ -125,24 +132,29 @@ function scrollBack(window: Window, scrolls: Kept['scrolls']): void {
   for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
     window.addEventListener(type, take, { capture: true, passive: true, once: true });
   }
-  let left = scrolls;
+  /** Put one back, and say whether it had moved. */
+  const moved = ([path, x, y]: Kept['scrolls'][number]): boolean => {
+    let el: Element | null = null;
+    try {
+      el = path === '' ? window.document.scrollingElement : window.document.querySelector(path);
+    } catch {
+      return false;
+    }
+    if (!el) return true;
+    if (Math.abs(el.scrollLeft - x) <= 1 && Math.abs(el.scrollTop - y) <= 1) return false;
+    el.scrollTo({ left: x, top: y, behavior: 'instant' });
+    return true;
+  };
   const step = (): void => {
     if (taken) return;
-    left = left.filter(([path, x, y]) => {
-      if (path === '') {
-        window.scrollTo({ left: x, top: y, behavior: 'instant' });
-        return Math.abs(window.scrollX - x) > 1 || Math.abs(window.scrollY - y) > 1;
-      }
-      let el: Element | null = null;
-      try {
-        el = window.document.querySelector(path);
-      } catch {
-        return false;
-      }
-      el?.scrollTo({ left: x, top: y, behavior: 'instant' });
-      return !el || Math.abs(el.scrollLeft - x) > 1 || Math.abs(el.scrollTop - y) > 1;
-    });
-    if (left.length > 0 && window.performance.now() < until) window.setTimeout(step, 50);
+    const now = window.performance.now();
+    // Every one is put back, so not `some`, which stops at the first.
+    const away = scrolls.filter(moved).length > 0;
+    if (window.document.readyState === 'complete') {
+      until = Math.min(until, now + RESTORE_MS);
+      settled = away ? 0 : settled + 1;
+    }
+    if (settled < SETTLED && now < Math.min(until, giveUp)) window.setTimeout(step, 50);
   };
   step();
 }

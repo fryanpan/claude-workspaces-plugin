@@ -326,9 +326,11 @@ server half and `packages/widget/src/app-live/` the page half, built as
   digests only, goes to pages and never to an agent, and is closed while the tab is
   hidden.
 - **One loop per page**, however many readers, stopped when the last one
-  leaves. At most 48 pages, 12 of one app; 1.5s and 1 MB per request; the next
+  leaves. At most 48 pages, 12 of one app and 6 of those by one share or
+  member; 1.5s and 1 MB per request; the next
   check starts after the last has ended, and a slow or failing app is asked
   less often, up to every 5s. A failed check changes nothing and is no outage.
+  A reader who joins is told by the next check, never from the last one.
 - **A check** is a HEAD while the app gives an `ETag` or a `Last-Modified`
   older than two seconds, and otherwise a GET whose text is hashed
   (`page-stamp.ts`). A new version is believed after a second equal reading
@@ -349,11 +351,14 @@ server half and `packages/widget/src/app-live/` the page half, built as
 - **The reload** keeps the address, the scroll and the open comment panel, in
   `window.name` (`kept-place.ts`). It is a reload and not the swap a mock gets,
   because a browser runs a module once per document. What the page's script
-  held in memory is lost.
+  held in memory is lost. The scroll is held until the page has loaded and
+  stayed put, since a script that adds a line higher up moves it.
 - **A reader in the middle of something is asked.** With a comment being
-  placed or written, an edit open, the app's own voice in use, a field they changed, or a page that objects
-  to being left, or after ten reloads in a minute, the page shows one line at
-  the top left, "This page changed.", with a Reload button.
+  placed or written, an edit open, the app's own voice in use, a field they
+  changed, the focus in a frame inside the page, or a page that objects to
+  being left, or after ten reloads in a minute, the page shows one line at the
+  top left, "This page changed.", with a Reload button. A page still there 5s
+  after it was told to go shows the line again and goes on listening.
 
 **A slow app request says whose time it was.** The log's `[timing]` line for a
 proxied request ends with the wait on the app's own server

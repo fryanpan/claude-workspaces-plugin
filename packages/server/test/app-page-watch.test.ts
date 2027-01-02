@@ -8,6 +8,7 @@ import {
   type AppPageFrame,
   PAGES_MAX,
   PAGES_PER_APP_MAX,
+  PAGES_PER_VISITOR_MAX,
   type WatchedPage,
   createPageWatches,
 } from '../src/app-page-live/page-watch.ts';
@@ -64,16 +65,21 @@ function bench(answer: (method: string, path: string) => Response | Promise<Resp
   };
 }
 
-const pageAt = (channel: string, docId = 'harborlight'): WatchedPage => ({
+const pageAt = (
+  channel: string,
+  docId = 'harborlight',
+  visitor: string | null = null,
+): WatchedPage => ({
   channel,
   docId,
+  visitor,
   target: new URL('/', ORIGIN),
   headers: {},
   resolve: (href) => (href.startsWith('/') ? null : new URL(href, `${ORIGIN}/`)),
 });
 
 describe('one page and its readers', () => {
-  it('is one loop for any number of readers, and a later one is told at once', async () => {
+  it('is one loop for any number of readers, and a later one is told by the next check', async () => {
     const b = bench(() => new Response('<p>one</p>', { headers: HTML }));
     b.watches.open(pageAt('c'));
     b.watches.sync('c', 1);
@@ -82,9 +88,12 @@ describe('one page and its readers', () => {
     expect(b.asked).toHaveLength(4);
     const said = b.sent.length;
     b.watches.sync('c', 3);
+    expect(b.sent).toHaveLength(said);
+    await b.ticks(1);
     expect(b.sent).toHaveLength(said + 1);
     expect(b.sent.at(-1)?.stamp).toBeString();
     b.watches.sync('c', 2);
+    await b.ticks(1);
     expect(b.sent).toHaveLength(said + 1);
     b.watches.dispose();
   });
@@ -107,6 +116,24 @@ describe('one page and its readers', () => {
     // The old version was never repeated, and two readings settled the new one.
     expect(b.sent[said]?.stamp).not.toBe(one);
     expect(b.asked.length - before).toBe(2);
+    b.watches.dispose();
+  });
+});
+
+describe('a reader who joins just after a save', () => {
+  it('never hears the version before it', async () => {
+    let words = 'one';
+    const b = bench(() => new Response(`<p>${words}</p>`, { headers: HTML }));
+    b.watches.open(pageAt('c'));
+    b.watches.sync('c', 1);
+    await b.ticks(3);
+    const one = b.sent.at(-1)?.stamp as string;
+    const said = b.sent.length;
+    words = 'two';
+    b.watches.sync('c', 2);
+    await b.ticks(1);
+    expect(b.sent.length).toBeGreaterThan(said);
+    expect(b.sent.slice(said).map((f) => f.stamp)).not.toContain(one);
     b.watches.dispose();
   });
 });
@@ -273,6 +300,21 @@ describe('the files a page names', () => {
 });
 
 describe('the caps', () => {
+  it('leave room in an app that one visitor asks for many pages of', () => {
+    const b = bench(() => new Promise<Response>(() => {}));
+    const join = (channel: string, visitor: string | null, docId = 'd-a'): boolean => {
+      const ok = b.watches.open(pageAt(channel, docId, visitor));
+      if (ok) b.watches.sync(channel, 1);
+      return ok;
+    };
+    for (let i = 0; i < PAGES_PER_VISITOR_MAX; i++) expect(join(`a${i}`, 'bob')).toBe(true);
+    expect(join('a-more', 'bob')).toBe(false);
+    expect(join('a-alice', 'alice')).toBe(true);
+    expect(join('a-own', null)).toBe(true);
+    expect(join('b', 'bob', 'd-b')).toBe(true);
+    b.watches.dispose();
+  });
+
   it('hold per app and in all, and room comes back when a reader leaves', () => {
     const b = bench(() => new Promise<Response>(() => {}));
     const join = (channel: string, docId: string): boolean => {

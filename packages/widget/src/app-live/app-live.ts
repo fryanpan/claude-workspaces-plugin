@@ -22,6 +22,8 @@ import { RELOADS_MAX, pageVersion, readFrame, recent } from './page-version.ts';
 import { watchReader } from './reader-busy.ts';
 
 const PAGE_EVENT = 'app.page';
+/** A page still here this long after it was told to go is staying. */
+const STAYED_MS = 5000;
 
 /** This frame's address, with the flag that makes it the frame's. A page that
  *  rewrote its own query may have dropped the flag, and without it the board
@@ -56,6 +58,9 @@ export function startAppLive(
   let newest: string | undefined = kept?.told;
   /** Reloading, or left to the page's own connection for good. */
   let done = false;
+  /** The reader kept the page when it asked about leaving: offer, don't go. */
+  let stayed = false;
+  let staying = 0;
   if (kept) putBack(window, kept);
 
   const close = (): void => {
@@ -78,13 +83,22 @@ export function startAppLive(
     close();
     leave(window, next);
     go(changed ? at + location.hash : null);
+    staying = window.setTimeout(() => {
+      done = false;
+      stayed = true;
+      window.name = '';
+      showChanged(document, reload);
+      open();
+    }, STAYED_MS);
   };
   const hear = (ev: Event): void => {
     const frame = readFrame((ev as MessageEvent).data);
     if (!frame || done) return;
     newest = frame.stamp ?? newest;
-    if (!version.changed(frame)) hideChanged(document);
-    else if (recent(reloads, Date.now()).length < RELOADS_MAX && !busy()) reload();
+    if (!version.changed(frame)) {
+      // A frame that cannot name the page's version does not say it is back.
+      if (frame.stamp !== undefined) hideChanged(document);
+    } else if (recent(reloads, Date.now()).length < RELOADS_MAX && !stayed && !busy()) reload();
     else showChanged(document, reload);
   };
   const open = (): void => {
@@ -94,7 +108,10 @@ export function startAppLive(
   };
 
   document.addEventListener('visibilitychange', () => (document.hidden ? close() : open()));
-  window.addEventListener('pagehide', close);
+  window.addEventListener('pagehide', () => {
+    window.clearTimeout(staying);
+    close();
+  });
   window.addEventListener('pageshow', open);
   window.addEventListener(OWN_LINK_EVENT, () => {
     done = true;
