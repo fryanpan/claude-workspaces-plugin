@@ -421,8 +421,7 @@ export function showComposer(
     })();
   }
   // Cancel is NOT Done. It throws the draft away and hands you back the mode.
-  // Leaving the mode is the banner's Done, which never sits beside Post; at
-  // phone width Cancel is at the far end of the row, for the same reason.
+  // The banner's Done leaves the mode, and never sits beside Post.
   composer.querySelector('.cancel')?.addEventListener('click', () => {
     ended = true;
     closeComposer(el, composer);
@@ -432,10 +431,11 @@ export function showComposer(
   // Say it before the first attempt when the widget already knows.
   if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
   // Landed, or cancelled: nothing that happens to a send after that counts.
+  // Nor does one landing once a refusal has unlocked the words: they may differ.
   let ended = false;
   /** Commenting is a MODE: posting leaves you in it, for the next element. */
   const landed = (): void => {
-    if (ended) return;
+    if (ended || !ta.readOnly) return;
     ended = true;
     const shown = composer.isConnected;
     if (shown) closeComposer(el, composer);
@@ -470,8 +470,8 @@ export function showComposer(
     // A silent await reads as a dead button — say the click landed.
     ta.readOnly = submit.disabled = true;
     submit.textContent = 'Posting…';
-    // Nobody answered: the words stay as they were sent, so posting again is
-    // the same comment, and a send that lands after all takes the card away.
+    // Nobody answered: the words stay locked, so posting again is the same
+    // comment, and a send that lands after all takes the card away.
     const posted = await el.postNewThread(anchor, text, landed).catch(() => null);
     if (posted) landed();
     if (ended) return;

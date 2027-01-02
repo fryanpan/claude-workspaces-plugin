@@ -18,6 +18,7 @@ interface Send {
   text: string;
   id: unknown;
   land(): void;
+  refuse(): void;
 }
 let sends: Send[];
 const realFetch = globalThis.fetch;
@@ -74,7 +75,12 @@ beforeEach(() => {
     if (init?.method !== 'POST') return Promise.resolve(new Response('{}'));
     return new Promise<Response>((ok) => {
       const body = JSON.parse(String(init.body ?? '{}'));
-      sends.push({ text: body.text, id: body.requestId, land: () => ok(new Response('{}')) });
+      sends.push({
+        text: body.text,
+        id: body.requestId,
+        land: () => ok(new Response('{}')),
+        refuse: () => ok(new Response('{}', { status: 500 })),
+      });
     });
   }) as typeof fetch;
 });
@@ -175,28 +181,30 @@ describe('a reply', () => {
     return pop;
   };
 
-  it('given up on closes its popover when it lands after all', async () => {
+  it('given up on keeps its words locked, and closes its popover when it lands after all', async () => {
     const pop = await open();
+    expect(field(pop).readOnly, 'the box holds still while it sends').toBe(true);
     await passes(60_000);
     expect(field(pop).value, 'CONTROL: given up on').toBe(FIRST);
+    expect(field(pop).readOnly).toBe(true);
     sends[0]?.land();
     await passes(0);
     expect(pop.isConnected).toBe(false);
   });
+});
 
-  it('that lands leaves the next one being typed', async () => {
-    const pop = await open();
-    field(pop).value = SECOND;
-    sends[0]?.land();
-    await passes(0);
-    expect(pop.isConnected).toBe(true);
-    expect(field(pop).value).toBe(SECOND);
-  });
-
-  it('that fails keeps the next one being typed too', async () => {
-    const pop = await open();
-    field(pop).value = SECOND;
-    await passes(60_000);
-    expect(field(pop).value).toBe(`${FIRST}\n${SECOND}`);
-  });
+it('a refused comment can be edited, and an earlier send landing leaves the edit alone', async () => {
+  const el = await mounted();
+  const card = write(el, 'title', FIRST);
+  press(card, '.submit');
+  await passes(8_000);
+  expect(sends, 'CONTROL: sent again').toHaveLength(2);
+  sends[1]?.refuse();
+  await passes(0);
+  expect(field(card).readOnly).toBe(false);
+  field(card).value = SECOND;
+  sends[0]?.land();
+  await passes(0);
+  expect(card.isConnected).toBe(true);
+  expect(field(card).value).toBe(SECOND);
 });

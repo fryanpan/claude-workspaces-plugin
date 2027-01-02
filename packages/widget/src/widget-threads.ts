@@ -368,17 +368,19 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // carries the box's words into a new popover; the one closed below is
     // then the old one. A refusal puts the words back.
     ta.value = '';
-    // A rejected fetch (server unreachable) is a refused reply like any
-    // other. Without the catch it left an unhandled rejection and a popover
-    // still holding the words with nothing said about them — the same shape
-    // as a reply never sent. The note stands until the reply goes.
-    // One that lands after that note still closes the popover. Words typed
-    // since are another reply: they stay in the box, whichever way this ends.
+    // The box holds still, as the composer's does: after no answer too, so
+    // replying again is the same reply and one that lands late can close this.
+    ta.readOnly = true;
+    ta.placeholder = 'Posting…';
     const landed = (): void => {
-      if (!ta.value || ta.value === text) pop.remove();
+      if (ta.readOnly) pop.remove();
     };
-    if (await el.postReply(t.id, text, landed).catch(() => false)) return landed();
-    ta.value = `${text}\n${ta.value}`.trim();
+    // A rejected fetch (server unreachable) is a reply not sent like any
+    // other. The note stands until the reply goes.
+    const posted = await el.postReply(t.id, text, landed).catch(() => null);
+    if (posted) return landed();
+    ta.value = text;
+    ta.readOnly = posted === null;
     // Closed or redrawn while it was on its way: the words come back with it.
     if (!pop.isConnected) el.shadow.appendChild(pop);
     const note = composerNote(pop, 'Not sent — tap Reply to retry.');
