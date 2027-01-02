@@ -78,10 +78,40 @@ describe('the lead chat on a page', () => {
     expect(view.pane.hidden).toBe(false);
     expect(view.button.dataset.listening).toBe('true');
     expect(view.button.getAttribute('aria-pressed')).toBe('true');
-    // Close closes, and stops listening.
+    // Close puts the panel away and the voice chat goes on in the bar.
+    const stops = voice.mic.stops;
     view.close.click();
     expect(view.pane.hidden).toBe(true);
+    expect(view.bar.hidden).toBe(false);
+    expect(view.button.dataset.listening).toBe('true');
+    expect(voice.mic.stops).toBe(stops);
+    // The agent button ends it.
+    view.button.click();
+    expect(view.bar.hidden).toBe(true);
     expect(view.button.dataset.listening).toBe('false');
+  });
+
+  it('Escape puts the panel away and never ends a voice chat, however often it is pressed', async () => {
+    const { view, voice } = mount();
+    view.button.click();
+    await settle();
+    for (let i = 0; i < 2; i++) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(view.pane.hidden).toBe(true);
+      expect(view.bar.hidden).toBe(false);
+      expect(view.button.dataset.listening).toBe('true');
+    }
+    expect(voice.mic.stops).toBe(0);
+  });
+
+  it('with voice off, Close closes the chat and brings out no bar', async () => {
+    const { view } = mount();
+    view.button.click();
+    await settle();
+    view.button.click();
+    view.close.click();
+    expect(view.pane.hidden).toBe(true);
+    expect(view.bar.hidden).toBe(true);
   });
 
   it('opens again on the next page of the tab when it was open, and not once it was closed', () => {

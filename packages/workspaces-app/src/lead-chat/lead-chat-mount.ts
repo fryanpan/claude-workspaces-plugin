@@ -9,10 +9,10 @@
  *     page starts listening.
  *   - Voice first: the bar comes out and the page starts listening; every
  *     line heard goes to the lead as it ends.
- * With the panel open, each tap stops or starts listening, and only the
- * panel's Close closes it. With only the bar out, a tap puts it away and
- * stops listening. A tap on the bar grows it into the panel. In a meeting
- * the room's voice is the meeting's, so the button only opens and closes.
+ * With the panel open, each tap stops or starts listening. Close and Escape
+ * put the panel away, and a voice chat goes on in the bar (the owner, 1 Jan
+ * 2027). With only the bar out, a tap on the button ends voice; a tap on the
+ * bar grows it into the panel. In a meeting the button only opens and closes.
  *
  * Listening is the board mic's own path (`lead-chat-voice.ts`): the
  * microphone streams to this server over the converse socket, which hears it
@@ -337,6 +337,18 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
 
   const inMeeting = (): boolean => !!client.state().meeting;
 
+  /** The panel goes; a voice chat goes on in the bar. */
+  const minimize = (): void => {
+    if (voice.state().phase === 'off' || inMeeting()) {
+      closeAll();
+      return;
+    }
+    ui.open = false;
+    ui.bar = true;
+    keepOpen(false);
+    render();
+  };
+
   const onAgent = (): void => {
     // A tap that woke voice did that; behind another tab of the panel, the
     // tap brings the chat forward.
@@ -378,18 +390,7 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && (composing.closeSheet() || channels.closeMenu())) return;
-    if (e.key === 'Escape' && (ui.open || ui.bar)) closeAll();
-  };
-  /** A full-screen panel making way for a page: listening goes on in the bar. */
-  const onLeave = (): void => {
-    if (voice.state().phase === 'off' || inMeeting()) {
-      closeAll();
-      return;
-    }
-    ui.open = false;
-    ui.bar = true;
-    keepOpen(false);
-    render();
+    if (e.key === 'Escape' && (ui.open || ui.bar)) minimize();
   };
   /** Any tap is the gesture a carried-on voice may be waiting for. The page
    *  asked for a tap anywhere, so a tap that woke it on the agent button is
@@ -418,9 +419,8 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
 
   view.button.addEventListener('click', onAgent);
   view.bar.addEventListener('click', () => openPane(view.bar.getBoundingClientRect()));
-  // Close ends the chat only if it was open: a comments-only panel leaves voice.
-  view.close.addEventListener('click', () => ui.open && closeAll());
-  view.pane.addEventListener(LEAVE_EVENT, onLeave);
+  view.close.addEventListener('click', () => ui.open && minimize());
+  view.pane.addEventListener(LEAVE_EVENT, minimize);
   doc.addEventListener('click', onPageTap, true);
   doc.addEventListener('touchend', onPageTouch, true);
   win.addEventListener('pagehide', onHidePage);
@@ -473,7 +473,7 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
       if (!client.state().meeting) meet?.wizard.show();
     },
     toggle() {
-      if (ui.open) closeAll();
+      if (ui.open) minimize();
       else openPane(null);
     },
     onMessages(fn) {

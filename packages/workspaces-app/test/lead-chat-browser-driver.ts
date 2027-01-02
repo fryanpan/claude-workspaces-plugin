@@ -305,7 +305,7 @@ async function main(): Promise<void> {
           );
         }
         // Chat first listens from the first tap; open, the agent button
-        // stops and starts listening, and only Close closes.
+        // stops and starts listening; Close leaves the bar out, listening.
         const listeningOnOpen = await until('listening from the first tap', async () => {
           const r = (await cdp.evaluate(READ)) as Read;
           return r.listening ? true : null;
@@ -321,9 +321,14 @@ async function main(): Promise<void> {
           return r.listening ? r : null;
         });
         await tap(cdp, resumed.close as Rect);
-        const closed = await until('the panel closed', async () => {
+        const folded = await until('the panel folded into the bar', async () => {
           const r = (await cdp.evaluate(READ)) as Read;
-          return r.pane ? null : r;
+          return !r.pane && r.bar ? r : null;
+        });
+        await tap(cdp, folded.button as Rect);
+        const closed = await until('the chat ended from the bar', async () => {
+          const r = (await cdp.evaluate(READ)) as Read;
+          return r.pane || r.bar ? null : r;
         });
         runs.push({
           surface,
@@ -343,6 +348,7 @@ async function main(): Promise<void> {
           listenControls: open.listenControls,
           pausedOpen: paused.pane !== null,
           resumedOpen: resumed.pane !== null,
+          listeningInBar: folded.listening,
           listeningAfterClose: closed.listening,
         });
       }
