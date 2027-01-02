@@ -360,6 +360,8 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     }
   });
   const ta = pop.querySelector('textarea') as HTMLTextAreaElement;
+  // Set as a reply lands late: a retry still on its way must not reopen this.
+  let ended: unknown;
   const send = async (): Promise<void> => {
     const text = ta.value.trim();
     if (!text) return;
@@ -371,14 +373,17 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // The box holds still, as the composer's does: after no answer too, so
     // replying again is the same reply and one that lands late can close this.
     ta.readOnly = true;
-    ta.placeholder = 'Posting…';
-    const landed = (): void => {
-      if (ta.readOnly) pop.remove();
-    };
     // A rejected fetch (server unreachable) is a reply not sent like any
     // other. The note stands until the reply goes.
-    const posted = await el.postReply(t.id, text, landed).catch(() => null);
-    if (posted) return landed();
+    const posted = await el
+      .postReply(t.id, text, () => {
+        // Nothing once a refusal has unlocked the words, or the comment view
+        // has redrawn this: they are in a new box.
+        if (ta.readOnly) ended = pop.parentNode?.removeChild(pop);
+        return ended;
+      })
+      .catch(() => null);
+    if (ended || posted) return pop.remove();
     ta.value = text;
     ta.readOnly = posted === null;
     // Closed or redrawn while it was on its way: the words come back with it.

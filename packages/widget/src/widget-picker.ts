@@ -434,7 +434,7 @@ export function showComposer(
   // Nor does one landing once a refusal has unlocked the words: they may differ.
   let ended = false;
   /** Commenting is a MODE: posting leaves you in it, for the next element. */
-  const landed = (): void => {
+  const landed = (): boolean | undefined => {
     if (ended || !ta.readOnly) return;
     ended = true;
     const shown = composer.isConnected;
@@ -458,6 +458,7 @@ export function showComposer(
     }
     // It had been given up on, and written down as not sent.
     if (composer.dataset.sent) saveDraft(el);
+    return ended;
   };
   // One post at a time. Enter is still live with the button disabled, and a
   // key held down repeats, so both doors read the button. The field holds
@@ -475,7 +476,6 @@ export function showComposer(
     const posted = await el.postNewThread(anchor, text, landed).catch(() => null);
     if (posted) landed();
     if (ended) return;
-    // Kept on failure, and back on the page if the reader had gone on.
     composer.dataset.sent = 'no';
     ta.readOnly = posted === null;
     submit.disabled = false;

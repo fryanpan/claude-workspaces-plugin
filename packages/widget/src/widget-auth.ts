@@ -251,7 +251,7 @@ const unsent = new Map<string, string>();
  * a server it could not reach (502 and up) is no answer; a refusal is one,
  * and so is a 401, which `authedPost` deals with.
  */
-const untilAnswered = (go: () => Promise<Response>, landed?: () => void): Promise<Response> =>
+const untilAnswered = (go: () => Promise<Response>, stored: () => void): Promise<Response> =>
   new Promise((done, fail) => {
     let n = 0;
     const next = (from: number): void => {
@@ -263,7 +263,7 @@ const untilAnswered = (go: () => Promise<Response>, landed?: () => void): Promis
         setTimeout(again, 7000);
         go().then((r) => {
           if (r.status > 501) return;
-          if (r.ok) landed?.();
+          if (r.ok) stored();
           n = -1;
           done(r);
         }, again);
@@ -284,20 +284,21 @@ const untilAnswered = (go: () => Promise<Response>, landed?: () => void): Promis
  *
  * A new thread or a reply is sent `untilAnswered`; no other write is
  * de-duplicated by the server, so each of those goes once. `landed` hears
- * that it is stored, even after this has given up on it.
+ * that it is stored, even after this has given up on it, and answers true when
+ * that took the words off the page: the same words are then a new comment.
  */
 export async function authedPost(
   el: FeedbackWidgetEl,
   url: string,
   body?: object,
-  landed?: () => void,
+  landed?: () => unknown,
 ): Promise<Response> {
   const send = async (): Promise<Response> => {
     const said = { ...body, author: el.user };
     const key = url + JSON.stringify(said);
-    const comment = /(threads|comments)$/.test(url);
-    const requestId = comment ? unsent.get(key) || `${Math.random()}` : undefined;
-    if (requestId) unsent.set(key, requestId);
+    // Only the two comment routes read it.
+    const requestId = unsent.get(key) || `${Math.random()}`;
+    unsent.set(key, requestId);
     const go = (): Promise<Response> =>
       fetch(url, {
         method: 'POST',
@@ -307,7 +308,9 @@ export async function authedPost(
         },
         body: body && JSON.stringify({ ...said, requestId }),
       });
-    const res = await (comment ? untilAnswered(go, landed) : go());
+    const res = await (/(threads|comments)$/.test(url)
+      ? untilAnswered(go, () => landed?.() && unsent.delete(key))
+      : go());
     if (res.ok) unsent.delete(key);
     return res;
   };
