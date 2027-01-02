@@ -39,6 +39,17 @@ const KEPT_COPY = (kind: ShellKind): string => `(async () => {
   return page ? { html: await page.text(), files: files.map((r) => new URL(r.url).pathname) } : null;
 })()`;
 
+/** For the log when a page was never kept: how far the worker got. */
+const WORKER = `(async () => {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const held = {};
+  for (const name of await caches.keys()) held[name] = (await (await caches.open(name)).keys()).length;
+  return {
+    at: location.pathname, controlled: !!navigator.serviceWorker?.controller, held,
+    installing: reg?.installing?.state, waiting: reg?.waiting?.state, active: reg?.active?.state,
+  };
+})()`;
+
 export async function keptPages(
   tab: Cdp,
   o: { dir: string; appDist: string; widgetDist: string },
@@ -101,6 +112,13 @@ export async function keptPages(
 
     step('Alice’s board and doc are kept by the service worker');
     await tab.send('Network.setExtraHTTPHeaders', { headers: {} });
+    // `frameSessions` holds each new target until it is told to run, and a
+    // service worker held that way never starts.
+    await tab.send('Target.setAutoAttach', {
+      autoAttach: false,
+      waitForDebuggerOnStart: false,
+      flatten: true,
+    });
     await signIn('Alice');
     for (const kind of ['board', 'doc'] as const) {
       await openUrl(tab, urls[kind]);
@@ -119,6 +137,9 @@ export async function keptPages(
     await signIn('Bob');
     const next = { fromCopy: await visit(), name: await signedInAs() };
     return { first, keysAfter, next };
+  } catch (e) {
+    step(`the worker: ${JSON.stringify(await tab.evaluate(WORKER).catch(String))}`);
+    throw e;
   } finally {
     await tab.send('Page.navigate', { url: 'about:blank' }).catch(() => {});
     await handle.stop();
