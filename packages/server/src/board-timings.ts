@@ -41,6 +41,10 @@ export type BoardTimings = {
   agentPauseUnfinishedMs: number;
   /** How long a settled meeting line waits for others (`LEAD_MEETING_BATCH_MS`). */
   leadMeetingBatchMs: number;
+  /** Between two looks at an app's open page (`app-page-live/`), and how long
+   *  its first version must hold still to be believed. */
+  appPageMs: number;
+  appPageHoldMs: number;
 };
 
 export const DEFAULT_BOARD_TIMINGS: BoardTimings = {
@@ -57,6 +61,8 @@ export const DEFAULT_BOARD_TIMINGS: BoardTimings = {
   agentPauseMs: 2500,
   agentPauseUnfinishedMs: 3500,
   leadMeetingBatchMs: 1000,
+  appPageMs: 400,
+  appPageHoldMs: 1200,
 };
 
 /** Resolved once, at module load, as `DOC_STORE_TIMINGS` is. */

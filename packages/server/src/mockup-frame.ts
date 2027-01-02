@@ -65,12 +65,17 @@ import { FRAME_GRANT_PARAM, FRAME_TICKET_PARAM } from './frame-ticket.ts';
 import { escapeAttr, inlineSafe, readAsset } from './mockup-frame-scripts.ts';
 import { NESTED_PARAM } from './nested-frame-token.ts';
 
+/** Asks for a page's change stream rather than the page
+ *  (`app-page-live/page-stream.ts`). */
+export const PAGE_WATCH_PARAM = 'cw-watch';
+
 /** The parameters that are the board's, and never the page's. */
 const FRAME_PARAMS = new Set([
   MOCK_FRAME_PARAM,
   FRAME_TICKET_PARAM,
   FRAME_GRANT_PARAM,
   NESTED_PARAM,
+  PAGE_WATCH_PARAM,
 ]);
 
 /** The query parameter that asks for the mock itself rather than its host. */

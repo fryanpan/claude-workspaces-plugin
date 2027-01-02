@@ -23,6 +23,8 @@ const PRODUCTION = {
   agentPauseMs: 2500,
   agentPauseUnfinishedMs: 3500,
   leadMeetingBatchMs: 1000,
+  appPageMs: 400,
+  appPageHoldMs: 1200,
 };
 
 describe('board timings', () => {
@@ -89,6 +91,8 @@ describe('board timings', () => {
       agentPauseMs: 250,
       agentPauseUnfinishedMs: 350,
       leadMeetingBatchMs: 100,
+      appPageMs: 40,
+      appPageHoldMs: 120,
     });
   });
 

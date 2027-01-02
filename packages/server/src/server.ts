@@ -28,6 +28,8 @@ import { AgentNoteRing } from './agent-notes.ts';
 import { AgentWatches } from './agent-watches.ts';
 import { AllowRuleProposals } from './allow-rules.ts';
 import { AppOutages } from './app-outage.ts';
+import { answerPageWatch, syncPageWatch } from './app-page-live/page-stream.ts';
+import { createPageWatches } from './app-page-live/page-watch.ts';
 import { appStateFrameGrant, appStateViewer } from './app-state/gate.ts';
 import { AppStateRelay } from './app-state/relay.ts';
 import { appStateSocketPath } from './app-state/seed.ts';
@@ -127,6 +129,7 @@ import { MountStore } from './mount-store.ts';
 import { parseMuxCursor } from './mux-cursor.ts';
 import { rollupNotesQuality } from './notes-quality-store.ts';
 import { NOTES_QUALITY_WINDOW_MS } from './notes-quality-thresholds.ts';
+import { loopbackFetch } from './outbound-fetch.ts';
 import { PageLoadLog } from './page-loads.ts';
 import {
   ACCESS_CHANNEL,
@@ -1870,8 +1873,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       ...(watchCanWedge() ? { watch: timerWatch(BOARD_TIMINGS.folderPollMs) } : {}),
     },
   );
+  // An app's open page hears its file change, while a reader holds it open.
+  const pageWatches = createPageWatches({
+    fetch: loopbackFetch('attached-app'),
+    send: (channel, f) => sse.broadcastTransient(channel, f, { skipAgentStreams: true }),
+    tickMs: BOARD_TIMINGS.appPageMs,
+    holdMs: BOARD_TIMINGS.appPageHoldMs,
+  });
   const unwatchStreams = sse.watchStreams((channel) => {
     if (channel.startsWith('ws~')) folderWatches.sync(channel.slice(3), sse.pagesOn(channel));
+    syncPageWatch(sse, pageWatches, channel);
   });
 
   /** The cross-board review queue and its wait report — trusted-local only. */
@@ -2340,6 +2351,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       };
     },
     appStateFrameGrant: (reader) => appStateFrameGrant(reader, presenceRoster.owner),
+    watchPage: (ask) => answerPageWatch(sse, pageWatches, ask),
   };
 
   /**
@@ -3197,6 +3209,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       pageNudges.dispose();
       unwatchStreams();
       folderWatches.dispose();
+      pageWatches.dispose();
       coachWiring.stop();
       leadPresence.stop();
       homeLeadWatch.stop();

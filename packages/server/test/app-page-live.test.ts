@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BOARD_TIMINGS } from '../src/board-timings.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import {
   ACCESS_SHARE_CONFIG,
@@ -26,9 +27,6 @@ import { waitFor } from './wait-for.ts';
 const MEMBER = 'reviewer@partner.example';
 const COLLAB_AUD = 'aud-for-the-collab-app';
 const TUNNEL_HOST = 'workspaces.example.com';
-
-/** The wait between two checks, at the suite's timing scale. */
-const CHECK_MS = 40;
 
 const page = (words: string) =>
   `<!doctype html><html><head><title>Harborlight</title><link rel="stylesheet" href="site.css"><script src="/outside.js"></script></head><body><h1>${words}</h1></body></html>`;
@@ -202,7 +200,7 @@ describe("an attached app's open page and its file", () => {
     // timed: four checks' worth of quiet, which a running loop would fill.
     const quiet = async () => {
       const was = site.asked('/left.html');
-      await Bun.sleep(CHECK_MS * 4); // timed: as above
+      await Bun.sleep(BOARD_TIMINGS.appPageMs * 4); // timed: as above
       return site.asked('/left.html') === was;
     };
     expect(await waitFor(quiet, { describe: 'the checks to stop' })).toBe(true);
@@ -212,7 +210,7 @@ describe("an attached app's open page and its file", () => {
     const { stream } = await openPage('restless.html', local());
     const quiet = async () => {
       const was = renders;
-      await Bun.sleep(CHECK_MS * 4); // timed: a running loop would read again
+      await Bun.sleep(BOARD_TIMINGS.appPageMs * 4); // timed: a running loop would read again
       return renders === was;
     };
     await waitFor(quiet, { describe: 'the page to be given up on' });
@@ -245,7 +243,7 @@ describe('an app that stops answering while a page of it is open', () => {
       await waitFor(() => stream.frames.length > 0, { describe: 'the first frame' });
       await site.stop();
       // timed: several checks find nothing there.
-      await Bun.sleep(CHECK_MS * 6);
+      await Bun.sleep(BOARD_TIMINGS.appPageMs * 6);
       const ask = await fetch(`${base}${prefix.replace(/\/$/, '')}`, {
         method: 'POST',
         headers: local,

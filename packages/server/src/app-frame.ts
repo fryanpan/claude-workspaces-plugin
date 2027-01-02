@@ -12,10 +12,11 @@
 import type { AppStateSeed } from '@claude-workspaces/core/app-state';
 import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { EMBED_PARAM } from '@claude-workspaces/core/board-embeds';
+import { withPageLive } from './app-page-live/page-stream.ts';
 import { withAppStateSeed } from './app-state/seed.ts';
 import { withAppVoiceSeed } from './app-voice/seed.ts';
 import type { FrameHost } from './frame-host.ts';
-import { injectFrameScripts } from './mockup-frame-scripts.ts';
+import { injectFrameScripts, readAsset } from './mockup-frame-scripts.ts';
 import {
   MOCK_FRAME_CSP,
   MOCK_FRAME_PARAM,
@@ -35,6 +36,9 @@ export interface AppFrame {
   page: string;
   url: URL;
   status: number;
+  /** The version of `page` (`app-page-live/page-stamp.ts`), or null when it
+   *  cannot be told from another. Not asked when nested. */
+  seen: () => string | null;
   scope: NestedScope;
   cookieKey: string;
   /** The frame hostname, when the request is on it; null for the opaque frame. */
@@ -101,6 +105,8 @@ export function appFrameResponse(f: AppFrame, nested: boolean): Response {
     // gets the app's page without the comment widget's buttons over it.
     if (f.url.searchParams.get(EMBED_PARAM) !== '1') {
       page = injectWidget(page, f.scope.docId, f.scope.workspaceId);
+      const seen = readAsset(f.widgetDist, 'app-live.js') === null ? null : f.seen();
+      if (seen !== null) page = withPageLive(page, f.url, seen);
     }
   }
   const body = injectFrameScripts(page, f.url, f.widgetDist, f.markdownAppDist, {

@@ -46,8 +46,11 @@ import type { DocMeta, DocType } from '@claude-workspaces/core';
 import type { AppStateSeed } from '@claude-workspaces/core/app-state';
 import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { assetHref } from '@claude-workspaces/core/asset-manifest';
+import { probeApp } from '../app-attach-probe.ts';
 import { appFrameResponse, nestedAsk, nestedLocation, nestedRefusal } from '../app-frame.ts';
 import type { AppOutages } from '../app-outage.ts';
+import { servedStamp } from '../app-page-live/page-stamp.ts';
+import { type PageWatchAsk, isPageWatch } from '../app-page-live/page-stream.ts';
 import {
   APP_ADDRESS,
   APP_WRITE_METHODS,
@@ -72,7 +75,6 @@ import { browserCannotBindBody, isBrowserRequest } from '../middleware/write-gat
 import { MOCK_HOST_HEADERS, isMockFrameRequest, renderMockHost } from '../mockup-frame.ts';
 import { appLinkWarning, linksOutsidePrefix, rootRelativePageLinks } from '../mockup-page-links.ts';
 import { nestedReader } from '../nested-frame-token.ts';
-import { loopbackFetch } from '../outbound-fetch.ts';
 import { readAppAssetManifest, renderAppNotFound } from '../shells.ts';
 import { safeDecodeSegment } from '../workspace-path.ts';
 import type { AppAttachBody } from './doc-lifecycle-contract.ts';
@@ -107,6 +109,8 @@ export interface AppRoutesContext {
    *  ticket names when they may edit it (`app-state/gate.ts`). */
   appStateSeed: (workspaceId: string, docId: string, reader: AppStateReader) => AppStateSeed;
   appStateFrameGrant: (reader: AppStateReader) => { id: string; name: string } | undefined;
+  /** The stream a page's changes are sent on (`app-page-live/`). */
+  watchPage: (ask: PageWatchAsk) => Response;
 }
 
 export interface AppRouteRequest {
@@ -121,6 +125,9 @@ export interface AppRouteRequest {
    *  naming them (`frame-host.ts`), so the app's own scripts load behind
    *  Access. */
   member: string | null;
+  /** What revoking this reader's access closes their streams by. */
+  shareId: string | null;
+  shareMember: string | null;
   /** Whether the frame served to this reader carries an app voice token
    *  (`app-voice/gate.ts`). */
   mayMintAppVoice: boolean;
@@ -136,9 +143,6 @@ function boardName(scope: WorkspaceScope | undefined): string | undefined {
   const name = (scope?.board as { name?: unknown } | undefined)?.name;
   return typeof name === 'string' ? name : undefined;
 }
-
-/** How long an attach waits to learn whether the dev server answers. */
-const PROBE_MS = 1500;
 
 /**
  * The status "The app is not running" is served with. NOT 502: Cloudflare
@@ -251,7 +255,7 @@ async function attachApp(
   ctx.fileUnderBoardWorkspace(docId, workspaceId);
   const stored = docStore.get(docId)?.meta ?? created.doc.meta;
   const prefix = appPrefix(workspaceId, docId);
-  const root = await probe(`${origin.origin}${upstreamBase(stored, workspaceId, docId)}`);
+  const root = await probeApp(`${origin.origin}${upstreamBase(stored, workspaceId, docId)}`);
   const meta = ctx.withReviewUrl(stored);
   // A dev server started without the board's base path writes links that
   // leave the mount. An unreachable app is not judged: there is no page yet.
@@ -331,39 +335,6 @@ function waitingResponse(
   });
 }
 
-/** The app's origin was checked as loopback when it was attached. */
-const attachedAppFetch = loopbackFetch('attached-app');
-
-/** The most of the root page the link check reads. */
-const PROBE_HTML_MAX = 2 * 1024 * 1024;
-
-/** Does anything answer at the app's root, and what HTML is its page?
- *  `root` is the origin and the path the app's first page is asked at.
- *  Informational: a server not started yet is an ordinary state to attach
- *  in. `html` is null for anything but a 2xx HTML answer. */
-async function probe(root: string): Promise<{ reachable: boolean; html: string | null }> {
-  let r: Response;
-  try {
-    r = await attachedAppFetch(root, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(PROBE_MS),
-    });
-  } catch {
-    return { reachable: false, html: null };
-  }
-  const length = Number(r.headers.get('content-length') ?? 0);
-  if (!r.ok || !isHtmlResponse(r.headers) || length > PROBE_HTML_MAX) {
-    await r.body?.cancel();
-    return { reachable: true, html: null };
-  }
-  try {
-    const html = await r.text();
-    return { reachable: true, html: html.length > PROBE_HTML_MAX ? null : html };
-  } catch {
-    return { reachable: true, html: null };
-  }
-}
-
 async function serveApp(
   ctx: AppRoutesContext,
   rq: AppRouteRequest,
@@ -387,13 +358,24 @@ async function serveApp(
   }
   const repeated = repeatedDoorRedirect(req.method, tail, prefix, url.search);
   if (repeated) return repeated;
-  const target = upstreamUrl(origin, tail, url.search, upstreamBase(meta, workspaceId, meta.docId));
+  const base = upstreamBase(meta, workspaceId, meta.docId);
+  const target = upstreamUrl(origin, tail, url.search, base);
   if (!target) return j(400, { error: 'path_outside_app' });
   // A page of this app framed inside another of its pages (`app-frame.ts`).
   const reader = nestedReader(rq.visitor, rq.member);
   const own = { workspaceId, docId: meta.docId, reader };
   const nested = nestedAsk(url, ctx.cookieKey(), own);
   if (nested === 'refused') return nestedRefusal();
+
+  if (isPageWatch(req, url)) {
+    const { shareId, shareMember } = rq;
+    const resolve = (href: string): URL | null => {
+      const u = URL.canParse(href, url) ? new URL(href, url) : null;
+      if (u?.origin !== url.origin || !u.pathname.startsWith(prefix)) return null;
+      return upstreamUrl(origin, u.pathname.slice(prefix.length), u.search, base);
+    };
+    return ctx.watchPage({ req, docId: meta.docId, target, resolve, shareId, shareMember });
+  }
 
   const writes = APP_WRITE_METHODS.has(req.method);
   let up: Response;
@@ -439,6 +421,7 @@ async function serveApp(
         page,
         url,
         status: up.status,
+        seen: () => servedStamp(up.status, up.headers, page),
         scope: own,
         cookieKey: ctx.cookieKey(),
         frameHost: onFrameHost ? ctx.frameHost : null,
