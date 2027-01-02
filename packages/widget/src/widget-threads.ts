@@ -360,8 +360,9 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     }
   });
   const ta = pop.querySelector('textarea') as HTMLTextAreaElement;
-  // Set as a reply lands late: a retry still on its way must not reopen this.
-  let ended: unknown;
+  // The words last sent and not known to be stored. Once they are, a retry
+  // still on its way must not reopen this.
+  let said = '';
   const send = async (): Promise<void> => {
     const text = ta.value.trim();
     if (!text) return;
@@ -369,6 +370,7 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // the POST answers, and on a mock that redraws the comment view, which
     // carries the box's words into a new popover; the one closed below is
     // then the old one. A refusal puts the words back.
+    said = text;
     ta.value = '';
     // The box holds still, as the composer's does: after no answer too, so
     // replying again is the same reply and one that lands late can close this.
@@ -377,18 +379,19 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // other. The note stands until the reply goes.
     const posted = await el
       .postReply(t.id, text, () => {
-        // Nothing once a refusal has unlocked the words, or the comment view
-        // has redrawn this: they are in a new box.
-        if (ta.readOnly) ended = pop.parentNode?.removeChild(pop);
-        return ended;
+        // A refusal unlocked the words: others may be in the box, or sent.
+        if (!ta.readOnly || said !== text) return;
+        said = '';
+        // Nothing once the comment view has redrawn it: see above.
+        return pop.parentNode?.removeChild(pop);
       })
       .catch(() => null);
-    if (ended || posted) return pop.remove();
+    if (posted || said !== text) return pop.remove();
     ta.value = text;
     ta.readOnly = posted === null;
     // Closed or redrawn while it was on its way: the words come back with it.
     if (!pop.isConnected) el.shadow.appendChild(pop);
-    const note = composerNote(pop, 'Not sent — tap Reply to retry.');
+    const note = composerNote(pop, 'Not sent — send again.');
     // Whatever they type next is not what failed, so the note goes with it.
     ta.oninput = () => note.remove();
   };

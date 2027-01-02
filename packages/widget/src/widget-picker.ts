@@ -431,11 +431,11 @@ export function showComposer(
   // Say it before the first attempt when the widget already knows.
   if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
   // Landed, or cancelled: nothing that happens to a send after that counts.
-  // Nor does one landing once a refusal has unlocked the words: they may differ.
+  // Nor does one of other words: a refusal unlocks them, to edit and post.
   let ended = false;
   /** Commenting is a MODE: posting leaves you in it, for the next element. */
-  const landed = (): boolean | undefined => {
-    if (ended || !ta.readOnly) return;
+  const landed = (text: string): boolean | undefined => {
+    if (ended || ta.value.trim() !== text) return;
     ended = true;
     const shown = composer.isConnected;
     if (shown) closeComposer(el, composer);
@@ -452,7 +452,7 @@ export function showComposer(
       // The card you typed in BECOMES the saved comment, where it stood, for
       // a moment; the pin carries the thread after that.
       composer.className = 'saved';
-      composer.innerHTML = `<div class="saved-on"><span class="tick">Saved</span>${head}</div><div class="saved-text">${escape(ta.value.trim())}</div>`;
+      composer.innerHTML = `<div class="saved-on"><span class="tick">Saved</span>${head}</div><div class="saved-text">${escape(text)}</div>`;
       el.shadow.appendChild(composer);
       setTimeout(() => composer.remove(), SAVED_MS);
     }
@@ -473,8 +473,8 @@ export function showComposer(
     submit.textContent = 'Posting…';
     // Nobody answered: the words stay locked, so posting again is the same
     // comment, and a send that lands after all takes the card away.
-    const posted = await el.postNewThread(anchor, text, landed).catch(() => null);
-    if (posted) landed();
+    const posted = await el.postNewThread(anchor, text, () => landed(text)).catch(() => null);
+    if (posted) landed(text);
     if (ended) return;
     composer.dataset.sent = 'no';
     ta.readOnly = posted === null;
@@ -483,7 +483,7 @@ export function showComposer(
     if (!composer.isConnected) el.shadow.appendChild(composer);
     saveDraft(el);
     if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
-    else composerNote(composer, 'Not sent — post again.');
+    else composerNote(composer, 'Not sent — send again.');
     placeCards(el);
   };
   submit.addEventListener('click', () => void post());

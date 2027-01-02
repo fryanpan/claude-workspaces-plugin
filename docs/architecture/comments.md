@@ -40,7 +40,9 @@ composer that has been sent belongs to its element: a tap elsewhere opens an
 empty one, and a send that fails comes back as a card marked "Not sent". A
 card or reply nobody answered keeps its words locked, so posting it again is
 the same comment; if an earlier send lands after all, the card goes, and the
-same words sent again are a new comment.
+same words sent again are a new comment. A landing answers only for its own
+words, never for an edit made after a refusal. The comment list redraws a
+reply's box without the lock.
 
 **A review item raised on a mockup is answerable on the mockup.** The ask used
 to live only on the ticket, so a reader opened the mock, looked at it, and
