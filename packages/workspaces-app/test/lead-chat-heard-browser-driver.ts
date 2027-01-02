@@ -327,7 +327,9 @@ async function main(): Promise<void> {
           });
         }
         const question = `when is the last ferry, asked from the ${place} at ${width}`;
-        hear?.({ turn: 0, text: question, final: true });
+        // Read through a call: the assignment above narrows `hear` to null here.
+        const listening = () => hear;
+        listening()?.({ turn: 0, text: question, final: true });
         const queueId = (await lead.heard(question)).queueId ?? '';
         const answer = (body: Record<string, unknown>) =>
           fetch(`${base}/workspaces/${ws}/voice-queue/${queueId}/answer`, {
