@@ -471,7 +471,9 @@ body.has-set .doc-switcher-caret {
   top: var(--topbar-h, 48px);
   right: 8px;
   left: auto;
-  z-index: 30;
+  /* Over the right panel (1000, lead-chat/lead-chat-styles.ts), which covers
+     this corner whenever it is open. */
+  z-index: 1010;
   display: flex;
   flex-direction: column;
   min-width: 160px;
