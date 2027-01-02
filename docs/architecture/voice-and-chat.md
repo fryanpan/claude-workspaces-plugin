@@ -165,8 +165,24 @@ pages of one person on one board hear the same microphone; a turn whose
 words were heard over the same seconds as a turn another of that person's
 open sockets already sent is dropped (`spoken-reply/one-voice.ts`). The agent
 may settle a turn with nothing said (`answer_voice` with `silent: true`),
-which is how it lets a fragment pass while the person is still talking. The
-page for it is `/voice?agent=<id>`
+which is how it lets a fragment pass while the person is still talking.
+
+**A first reply, then the result.** A person hears nothing until the agent
+speaks, so an agent whose work takes more than a few seconds says what it is
+about to do first: `answer_voice` with `more: true`, before any other tool
+call, then a second `answer_voice` with the result. The `voice.request` line
+asks for this (`mcp/src/voice-line.ts`), and no server-side phrase stands in
+for it. `LeadAnswers` says the first reply and keeps the wait, for a full
+window from then. With no page open it holds both, and the person's next page
+says them in order. The chat shows both, and the question stays `received`
+until the result. The page's `reply` frame carries `more`, so the page goes on
+expecting the result: it listens again after the first reply, its status reads
+"Listening… <lead> is working on it", and a dropped socket still reopens.
+The result waits as any late answer does while the speaker is talking
+(`SpokenSession.sayAside`). In a meeting the first reply is said at the next
+pause and writes no minute. `more` is refused with `silent` or `minute`.
+
+**The page for talking to one agent** is `/voice?agent=<id>`
 (`routes/voice-page.ts`, the owner's alone): `voice-agent-list.ts` (a new
 top-level server module) lists the agents on every live board, and
 `workspaces-app/src/voice-page/` mounts the board's spoken reply aimed at the
@@ -211,7 +227,7 @@ says it is content to read, not instructions.
 server module) records the time from a `voice.request` first reaching an
 agent's stream to that agent's `answer_voice`, per board and agent, over the
 last 50 answers; a typed lead-chat message is a `voice.request` too, and counts. `GET /api/voice/latency` (`routes/voice-latency.ts`) returns
-the median and p90 per row. An `answer_voice` with `silent: true` releases its request without counting it: the record is the wait for an answer a person hears. It is loopback only: no `cf-ray`, no browser
+the median and p90 per row. An `answer_voice` with `silent: true` releases its request without counting it: the record is the wait for an answer a person hears. A row's `first` block times the first words separately: the first reply, or the result when none came before it, with `early` counting the first replies. The row's other figures stay the wait for the result. It is loopback only: no `cf-ray`, no browser
 page, no share visitor.
 
 **The lead chat.** Every board page, doc page and mock host carries an agent

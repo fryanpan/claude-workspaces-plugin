@@ -750,6 +750,10 @@ export class SpokenSession {
    *  noted now and is said at the next pause (`meeting-errands.ts`); any
    *  other is an aside. */
   sayLead(queueId: string, a: SpokenAnswer): void {
+    if (a.more && this.room && this.errands.first(queueId, a)) {
+      this.sayHeldIfQuiet();
+      return;
+    }
     const done = this.room ? this.errands.answered(queueId, a) : null;
     if (!done || !this.room) {
       this.sayAside(a);

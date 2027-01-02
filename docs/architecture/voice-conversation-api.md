@@ -65,6 +65,7 @@ Without `stream`, the reply is one `chat.completion` holding the answer.
 | Case | What the client hears |
 | --- | --- |
 | The agent answers in time | its answer |
+| The agent gives a first reply (`answer_voice` with `more`) | the first reply as its own chunk, then the answer in the same turn; the bound still runs from the question. Not streamed: both, together |
 | The agent holds no stream now | at once: "&lt;name&gt; is away. I'll pass it on when they're back." The turn waits on the agent's queue |
 | No answer within the bound | "&lt;name&gt; is still working on it. Ask me again in a bit and I'll tell you what they said." |
 | The answer lands after that | said first on the conversation's next turn: "&lt;name&gt; answered your earlier question: …" |

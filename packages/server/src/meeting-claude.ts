@@ -276,7 +276,12 @@ export class MeetingClaude {
     if (!lead || !workspaceId) return;
     call.errands.started(queueId, request);
     lead.answers.wait(workspaceId, queueId, call, (a) => {
-      const done = this.calls.get(u.botId) === call ? call.errands.answered(queueId, a) : null;
+      if (this.calls.get(u.botId) !== call) return;
+      if (a.more) {
+        if (call.errands.first(queueId, a)) void this.sayHeld(u.botId, call, u.docId);
+        return;
+      }
+      const done = call.errands.answered(queueId, a);
       if (!done) return;
       if (done.note) this.minute(u.docId, call, done.note, done.about);
       void this.sayHeld(u.botId, call, u.docId);

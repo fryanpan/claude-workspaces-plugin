@@ -3413,7 +3413,8 @@ notes unless the answer holds a minute (below).
   either through the same route. A call has no page to show the lead
   working, so it still hears "On it.", then the lead's
   first sentence once the bot is not already saying something, with its
-  minute written by `minuteFor`. There is no "Claude · …" line on the page
+  minute written by `minuteFor`. A first reply (`more`) is said the same
+  way, writes no minute, and leaves the request open for the result. There is no "Claude · …" line on the page
   for a bot's request. A bot leaving drops its waits, so a later answer
   reports `delivered: false` to the lead.
 - **Limits.** Anybody speaking into the owner's microphone in the room is

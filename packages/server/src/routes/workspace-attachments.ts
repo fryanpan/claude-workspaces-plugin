@@ -367,9 +367,15 @@ export async function handleWorkspaceAttachments(
       return j(400, { error: 'silent must be true or false' });
     }
     const silent = silentRaw === true;
+    // A first reply is said now and the request waits on for its result.
+    const moreRaw = body?.more;
+    if (moreRaw !== undefined && typeof moreRaw !== 'boolean') {
+      return j(400, { error: 'more must be true or false' });
+    }
+    const more = moreRaw === true;
     if (silent) {
-      if (text || body?.written || body?.minute)
-        return j(400, { error: 'a silent answer takes no text, written or minute' });
+      if (text || body?.written || body?.minute || more)
+        return j(400, { error: 'a silent answer takes no text, written, minute or more' });
       const said = spokenRelay.answerRequest(workspaceId, entryId, '', '', agentId, '', true);
       voiceLatency.settledSilently(workspaceId, entryId);
       return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered: said }) });
@@ -387,6 +393,7 @@ export async function handleWorkspaceAttachments(
     if (typeof minute === 'string' && minute.length > LEAD_MINUTE_MAX) {
       return j(400, { error: `minute over ${LEAD_MINUTE_MAX} chars` });
     }
+    if (more && minute) return j(400, { error: 'the minute goes with the result, not with more' });
     // The fuller answer for a reader with the chat open: shown in the chat
     // in place of `text`, never said. Absent from an older bundle.
     const raw = body?.written;
@@ -401,13 +408,15 @@ export async function handleWorkspaceAttachments(
     // answer lands however long the lead took. A spoken one is written to
     // the chat whether or not its socket is still open, and then said on it
     // or into the meeting that asked.
-    voiceLatency.answered(workspaceId, entryId, agentId);
+    if (!more) voiceLatency.answered(workspaceId, entryId, agentId);
     // The chat shows words: a tone cue (`[warm]`) is for the voice alone.
     const shown = withoutCues(text) || text;
-    if (leadChat.answer(workspaceId, entryId, shown, agentId, written)) {
+    if (leadChat.answer(workspaceId, entryId, shown, agentId, written, more)) {
+      if (more) voiceLatency.firstReply(workspaceId, entryId, agentId);
       return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered: true }) });
     }
-    leadChat.voiceReply(workspaceId, entryId, written ?? shown, agentId, written !== undefined);
+    const unheard = written !== undefined;
+    leadChat.voiceReply(workspaceId, entryId, written ?? shown, agentId, unheard, more);
     const delivered = spokenRelay.answerRequest(
       workspaceId,
       entryId,
@@ -415,7 +424,11 @@ export async function handleWorkspaceAttachments(
       minute,
       agentId,
       written,
+      false,
+      more,
     );
+    // Counted only once taken: another agent's is refused above.
+    if (more && delivered) voiceLatency.firstReply(workspaceId, entryId, agentId);
     return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered }) });
   }
   const wsAgentDetachMatch = pathname.match(/^\/workspaces\/([^/]+)\/agents\/([^/]+)$/);

@@ -75,6 +75,8 @@ export interface SpokenAnswer {
   /** The lead's line for a meeting's minutes, when its answer is worth
    *  keeping (`meeting-claude.ts`, `minuteFor`). Never said. */
   minute?: string;
+  /** A first reply: the lead's result follows (`lead-answer.ts`). */
+  more?: true;
 }
 
 function walkAnswer(w: WalkReply): SpokenAnswer {
@@ -95,6 +97,7 @@ export function replyMessage(a: SpokenAnswer): SpokenServerMessage {
     ...(a.navigate ? { navigate: a.navigate } : {}),
     ...(a.decide ? { decide: a.decide } : {}),
     ...(a.question ? { question: a.question } : {}),
+    ...(a.more ? { more: a.more } : {}),
   };
 }
 
