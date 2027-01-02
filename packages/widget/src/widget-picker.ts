@@ -7,9 +7,8 @@ import { composerNote, composerSignIn } from './widget-auth.ts';
 import {
   cardAnchor,
   cardTarget,
-  drafts,
+  field,
   isPhoneFace,
-  keepDraft,
   openComposer,
   placeCards,
   saveDraft,
@@ -17,12 +16,8 @@ import {
 import type { FeedbackWidgetEl } from './widget.ts';
 
 /**
- * Feedback mode and the composer — arming the picker, deciding what a tap
- * landed on, and putting a comment box beside it.
- *
- * Split out of `widget.ts` unchanged, as the second extraction of B7. The
- * private methods become functions taking the element first; the element
- * still holds the mode state, so the shipped bundle behaves identically.
+ * One comment at a time: arming a pick, deciding what a tap landed on, and
+ * the composer that opens beside it.
  *
  * `TAG` and `IGNORE_ATTR` live here rather than in the parent because the
  * two predicates that read them — "did this tap land on our own chrome"
@@ -34,11 +29,10 @@ import type { FeedbackWidgetEl } from './widget.ts';
 export const TAG = 'claude-feedback-widget';
 export const IGNORE_ATTR = 'data-feedback-widget';
 
-// The FAB is a MODE toggle, not a menu: one click arms it, every click on
-// the page after that composes a comment, and it stays armed until the FAB
-// is clicked again (or Escape with no composer open). Modeled on the
-// comment mode in Claude Desktop artifacts — toggle on, click to place a
-// bubble, type — because the whole point is fewer clicks per comment.
+// The FAB arms ONE pick. The pick ends the arming and opens the composer, and
+// posting, Cancel or Escape ends the comment: the page is the page's again
+// until the FAB is pressed for the next one. It used to be a mode that stayed
+// on after a post; the owner found that confusing and it cost the screen.
 
 export function toggleFeedbackMode(el: FeedbackWidgetEl): void {
   if (el.feedbackMode) exitFeedbackMode(el);
@@ -50,22 +44,20 @@ export function toggleFeedbackMode(el: FeedbackWidgetEl): void {
  *  Re-exported rather than wrapped: the widget's bytes are budgeted. */
 export { sendOnEnter as submitOnEnter };
 
+/** Arm one pick. A composer already open stays until the pick, which takes
+ *  its words to the new element. */
 export function enterFeedbackMode(el: FeedbackWidgetEl): void {
   if (el.feedbackMode) return;
+  el.modeCleanup?.();
   el.feedbackMode = true;
   // The speech-bubble cursor rides a body class (see injectLightStyles) so
   // it beats per-element cursor styles the host page declares.
   document.body.classList.add('cfw-feedback-mode');
   // iOS Safari fires `click` reliably only on elements that have
-  // `cursor: pointer` (or are a button/anchor). The mode needs to catch
-  // taps on arbitrary mockup elements — `<div>`s, custom components,
-  // etc. — that DON'T have a clickable cursor style. A window-level click
-  // listener silently no-ops on those.
-  //
-  // Pointer events fix it: `pointerup` fires for mouse, touch, and pen
-  // regardless of cursor style. Bonus: `touch-action: manipulation` on the
-  // body suppresses the 300ms double-tap-zoom delay on iOS so taps
-  // register instantly.
+  // `cursor: pointer` (or are a button/anchor), and a pick has to catch taps
+  // on any element. `pointerup` fires for mouse, touch, and pen regardless of
+  // cursor style, and `touch-action: manipulation` suppresses the 300ms
+  // double-tap-zoom delay so taps register instantly.
   const prevTouchAction = document.body.style.touchAction;
   document.body.style.touchAction = 'manipulation';
   el.togglePanel(false);
@@ -73,99 +65,67 @@ export function enterFeedbackMode(el: FeedbackWidgetEl): void {
   fab?.setAttribute('aria-pressed', 'true');
   fab?.classList.add('open');
 
-  // The banner names the mode and holds the way out — the cursor alone
-  // says "you're in a mode" but not how to leave it. At phone width it is the
-  // compact panel along the bottom instead of a pill across the top, where
-  // it sat over the page's own title; the tick says a post landed.
-  const phone = isPhoneFace();
+  // The cue, up only until something is picked: the cursor alone cannot tell
+  // a phone to tap. At phone width it is a panel along the bottom, off the
+  // page's own title.
   const banner = document.createElement('div');
-  banner.className = phone ? 'picker-banner quick' : 'picker-banner';
+  const face = (): void => {
+    banner.className = isPhoneFace() ? 'picker-banner quick' : 'picker-banner';
+  };
+  face();
   banner.innerHTML =
-    `<span>${phone ? 'Tap' : 'Click'} anything to comment.</span>` +
-    '<span class="tick" hidden>Saved</span>' +
-    `<button class="picker-cancel">Done${phone ? '' : ' (Esc)'}</button>`;
+    `<span>${isPhoneFace() ? 'Tap' : 'Click'} anything to comment.</span>` +
+    '<button class="picker-cancel" title="Esc">Cancel</button>';
+  banner.querySelector('button')?.addEventListener('click', () => exitFeedbackMode(el));
   el.shadow.appendChild(banner);
-  // The faint line from a card to its element (see `widget-card.ts`).
-  const lead = document.createElement('div');
-  lead.className = 'leader';
-  el.shadow.appendChild(lead);
-  // Nothing to type into yet, at any width: the banner IS the prompt, and the
-  // field opens on the element a click or tap picks. Round 3 rested the mode
-  // in a focused composer about the whole page, and the owner's verdict on it
-  // (2026-09-11) was "a comment input appears before I've even selected
-  // anything. That's wrong."
 
+  const disarm = (): void => {
+    if (!el.feedbackMode) return;
+    el.feedbackMode = false;
+    document.body.classList.remove('cfw-feedback-mode');
+    document.body.style.touchAction = prevTouchAction;
+    banner.remove();
+    fab?.setAttribute('aria-pressed', 'false');
+    fab?.classList.remove('open');
+  };
   const onMove = (ev: PointerEvent) => {
     // Skip hover-highlight on touch — fingers don't "hover," and
     // repainting outlines along a drag is just visual noise.
-    if (ev.pointerType === 'touch') return;
-    // A composer means its element is chosen. Repainting the hover would take
-    // the outline off the element the comment is being written about, which
-    // is the one the reader is looking at.
-    if (openComposer(el)) return;
+    if (!el.feedbackMode || ev.pointerType === 'touch') return;
     const t = hitTest(ev);
     el.hoverEl = t;
     if (t) setHighlight(el, t);
     else clearHighlight(el);
   };
   const onTap = (ev: PointerEvent) => {
-    const t = hitTest(ev);
+    const t = el.feedbackMode && hitTest(ev);
     // Own chrome (FAB, composer, pins) keeps its normal behavior — a
-    // preventDefault here would break the very controls the mode relies on.
+    // preventDefault here would break the very controls a comment needs.
     if (!t) return;
     ev.preventDefault();
     ev.stopPropagation();
-    // Touch never hovers, so the tap is the only chance to show WHICH
-    // element the composer is about.
-    el.hoverEl = t;
-    setHighlight(el, t);
-    openComposerForElement(el, t, ev);
+    disarm();
+    pick(el, t, ev);
   };
   // A finger's press is followed, AFTER its pointerup, by a compatibility
   // mousedown whose default took focus back off the field the tap had just
   // opened (a mouse's comes first, harmlessly), then by a click: on a link it
-  // follows the href off the page, drafts and all, and it is hit-tested where
-  // the finger was, by then the phone panel's Cancel. So a press on the page
-  // is cancelled at each step; its touchend is what stops a finger's click.
-  // Our own chrome is left alone, or its fields could not be focused at all.
-  // Cancelling is not enough for the page: a row's handler or a router still
-  // hears a cancelled click. Stopped here, in capture on the window, it never
-  // reaches the app.
+  // follows the href off the page, and it is hit-tested where the finger was,
+  // by then the phone panel's Cancel. So the press that picks is cancelled at
+  // each step; its touchend is what stops a finger's click. Our own chrome is
+  // left alone, or its fields could not be focused at all. Cancelling is not
+  // enough for the page: a row's handler or a router still hears a cancelled
+  // click. Stopped here, in capture on the window, it never reaches the app.
+  //
+  // The pick is over before the last of those steps, so these listeners stay
+  // for the rest of its press and no longer: the next press is the page's,
+  // and so is a click no pointer made (`detail` 0: a key, or a script).
   const onDown = (ev: Event) => {
-    const page = !pressIsOurs(ev);
-    if (page) ev.stopPropagation();
-    if (page || (ev.composedPath()[0] as Element).closest?.('.saved')) ev.preventDefault();
-  };
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key !== 'Escape') return;
-    // First Escape backs out of the comment being written; the next one
-    // exits the mode. Matches every modal-inside-a-mode convention.
-    const composer = openComposer(el);
-    if (composer) {
-      keepDraft(el);
-      closeComposer(el, composer);
-      return;
-    }
-    exitFeedbackMode(el);
-  };
-  banner.querySelector('.picker-cancel')?.addEventListener('click', (ev) => {
+    const fresh = ev.type === 'pointerdown' || (ev.type === 'click' && !(ev as UIEvent).detail);
+    if (!el.feedbackMode && fresh) return el.modeCleanup?.();
+    if (pressIsOurs(ev)) return;
     ev.stopPropagation();
-    exitFeedbackMode(el);
-  });
-  // The face is chosen for the width the mode opened at. Turning an iPad to
-  // portrait crosses that line, so the mode is opened again on the other
-  // face, carrying the draft and the element it is about.
-  const onResize = () => {
-    if (isPhoneFace() === phone) return;
-    const c = openComposer(el);
-    const t = c && cardTarget.get(c);
-    exitFeedbackMode(el);
-    enterFeedbackMode(el);
-    if (t) {
-      el.hoverEl = t;
-      setHighlight(el, t);
-      openComposerForElement(el, t);
-    }
+    ev.preventDefault();
   };
   const on = [
     ['pointermove', onMove],
@@ -173,37 +133,29 @@ export function enterFeedbackMode(el: FeedbackWidgetEl): void {
     ['pointerdown', onDown],
     ['touchend', onDown],
     ['click', onDown],
-    ['keydown', onKey],
-    ['resize', onResize],
+    ['resize', face],
   ] as [string, EventListener][];
   for (const [t, f] of on) window.addEventListener(t, f, true);
-
   el.modeCleanup = () => {
-    document.body.classList.remove('cfw-feedback-mode');
-    document.body.style.touchAction = prevTouchAction;
-    clearHighlight(el);
-    el.hoverEl = null;
-    // Done means done: nothing of the mode stays on the page — not a card, not
-    // an empty composer resting where the mode had been. Typed words are not
-    // the mode's to discard, though: they wait for that element to be opened
-    // again (Cancel is the one way to drop them).
-    keepDraft(el);
-    clearComposers(el);
-    for (const n of el.shadow.querySelectorAll('.saved, .leader, .picker-banner')) {
-      n.remove();
-    }
-    fab?.setAttribute('aria-pressed', 'false');
-    fab?.classList.remove('open');
+    disarm();
     for (const [t, f] of on) window.removeEventListener(t, f, true);
+    el.modeCleanup = null;
   };
 }
 
-/** Leaving the mode takes its cards with it, as the mock's Done does. */
+/** End commenting, picking or writing: nothing of it stays on the page. Typed
+ *  words are not this function's to discard: they wait for their element to
+ *  be picked again (Cancel is the one way to drop them). */
 export function exitFeedbackMode(el: FeedbackWidgetEl): void {
-  if (!el.feedbackMode) return;
-  el.feedbackMode = false;
   el.modeCleanup?.();
-  el.modeCleanup = null;
+  const c = openComposer(el);
+  if (c) putDown(el, c);
+  clearHighlight(el);
+  el.hoverEl = null;
+  // A comment that failed while the reader was busy with this one.
+  const back = el.kept.find((k) => k.dataset.sent === 'back');
+  if (back) showComposer(el, back, false);
+  if (c) saveDraft(el);
 }
 
 /** One node of a press's path: is this the widget's own chrome? */
@@ -244,7 +196,7 @@ function pressIsOurs(ev: Event): boolean {
 }
 
 function hitTest(ev: MouseEvent): HTMLElement | null {
-  // Our own chrome (FAB, banner, composer, dock, pins) answers for itself.
+  // Our own chrome (FAB, cue, composer, dock, pins) answers for itself.
   if (pressIsOurs(ev)) return null;
   const el = document.elementFromPoint(ev.clientX, ev.clientY);
   if (!el) return null;
@@ -320,39 +272,85 @@ function clearHighlight(owner: FeedbackWidgetEl): void {
 
 // --- Composer ---
 
-/** `tap` is the press that picked the element: the anchor keeps where in the
- *  element it landed, so the pin can stand there (`ElementAnchor.at`). */
-function openComposerForElement(
-  widget: FeedbackWidgetEl,
-  el: HTMLElement,
-  tap?: PointerEvent,
-): void {
+/** Take a composer off the page whole — its words, its anchor and its send —
+ *  so picking its element again goes on with the same comment. */
+function putDown(el: FeedbackWidgetEl, c: HTMLElement): void {
+  c.remove();
+  if (field(c).value) el.kept.push(c);
+}
+
+/**
+ * The composer for the element a press picked: the one that element has
+ * waiting, or a new one. Words being written move to the new element, unless
+ * they were sent: those stay with the element they were sent about.
+ *
+ * The anchor keeps where in the element the press landed, so the pin can
+ * stand there (`ElementAnchor.at`).
+ */
+function pick(widget: FeedbackWidgetEl, el: HTMLElement, tap: PointerEvent): void {
+  const open = openComposer(widget);
+  if (open?.dataset.sent !== undefined) putDown(widget, open);
+  const own = widget.kept.find((c) => cardTarget.get(c) === el);
+  let text = '';
+  if (open?.isConnected) {
+    if (own) putDown(widget, open);
+    else text = field(open).value;
+    open.remove();
+  }
+  if (own) {
+    showComposer(widget, own);
+    return;
+  }
   const r = el.getBoundingClientRect();
   const anchor: ElementAnchor = {
     ...createAnchor(el),
     ...(hasContext(widget.currentContext) ? { context: { ...widget.currentContext } } : {}),
   };
-  if (tap && r.width && r.height) {
+  if (r.width && r.height) {
     anchor.at = {
       x: +((tap.clientX - r.left) / r.width).toFixed(3),
       y: +((tap.clientY - r.top) / r.height).toFixed(3),
     };
   }
-  showComposer(widget, anchor, el);
+  showComposer(widget, makeComposer(widget, anchor, el, text));
 }
 
-/** Take the composers off the page for the next one, or for Done. One on its
- *  way finishes off the page, and comes back if it fails; one that was not
- *  sent stays as a card, at its own element. */
-function clearComposers(el: FeedbackWidgetEl): void {
-  for (const c of el.shadow.querySelectorAll<HTMLElement>('.composer')) {
-    c.classList.remove('quick');
-    if (c.dataset.sent !== 'no') c.remove();
+/** At phone width the page holds still while you type, with one exception:
+ *  an element the panel would sit on top of cannot be "still on screen", so
+ *  the page moves by the least that clears it — and not at all if that would
+ *  push its top off the screen. Asked again as you type, because the field
+ *  grows to four lines and the panel with it. */
+function clearOf(composer: HTMLElement): void {
+  const r = cardTarget.get(composer)?.getBoundingClientRect();
+  if (!r || !isPhoneFace()) return;
+  const over = r.bottom - composer.getBoundingClientRect().top + 12;
+  if (over > 0 && r.top - over > 8) scrollBy(0, over);
+}
+
+/** Put a composer on the page, ready to type in unless the reader did not
+ *  ask for it. */
+export function showComposer(el: FeedbackWidgetEl, composer: HTMLElement, type = true): void {
+  el.kept = el.kept.filter((c) => c !== composer);
+  if (composer.dataset.sent === 'back') composer.dataset.sent = 'no';
+  el.shadow.appendChild(composer);
+  // Touch never hovers, so this is what shows WHICH element it is about.
+  const target = cardTarget.get(composer) as HTMLElement;
+  el.hoverEl = target;
+  setHighlight(el, target);
+  // Placed before the first paint, so the card never flashes where it isn't.
+  placeCards(el);
+  const ta = field(composer);
+  if (type) {
+    // Synchronously, inside the handler that opened it: deferred to a timeout
+    // this is no longer a user gesture and iOS keeps the keyboard down — the
+    // field looks focused and nothing can be typed. `preventScroll`, because
+    // the page holds still while you type.
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    clearOf(composer);
   }
+  if (ta.value) saveDraft(el);
 }
-
-/** How long a post's tick stays up — the saved card, or the panel's. */
-const SAVED_MS = 4000;
 
 /**
  * One composer, two faces. Where there is room it is a CARD in the right
@@ -360,109 +358,65 @@ const SAVED_MS = 4000;
  * what it is on. At phone width it is ONE row along the bottom (`.quick`) —
  * Cancel, the field, Post — the shape of the doc page's composer, which the
  * owner preferred (2026-09-11). No "on <element>" line there: the outline on
- * the element already says it, and the line and a Done button cost two rows
- * of a screen the keyboard has halved. The page behind holds still, so the
- * element stays on screen and outlined.
+ * the element already says it, and the line cost a row of a screen the
+ * keyboard has halved.
+ *
+ * Its `data-sent` is absent while it is being written, empty while the send is
+ * out, `no` once that failed, and `back` when it failed off the page and the
+ * reader has still to be told.
  */
-export function showComposer(
+export function makeComposer(
   el: FeedbackWidgetEl,
   anchor: ElementAnchor,
   target: HTMLElement,
-): void {
-  // The draft moves with you. Tapping an element while a draft is open
-  // RE-ANCHORS what you were writing rather than throwing it away and
-  // starting again — the composer is replaced, the sentence is not.
-  // Unless this element has words of its own waiting: then those come back,
-  // and the ones being left are kept on the element they were about, rather
-  // than carried over the top of them.
-  const own = drafts.get(target);
-  if (own) keepDraft(el);
-  const carried = own || openComposer(el)?.querySelector('textarea')?.value || '';
-  drafts.delete(target);
-  clearComposers(el);
-  const quick = isPhoneFace();
+  words: string,
+): HTMLElement {
   const composer = document.createElement('div');
-  composer.className = quick ? 'composer quick' : 'composer';
+  composer.className = 'composer';
   cardTarget.set(composer, target);
   cardAnchor.set(composer, anchor);
   // "on <quote>"; the "on" is drawn by the stylesheet, so the text a reader
   // (or a test) takes from the line is the anchor's own words.
-  const head = `<b>${escape((target.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || anchor.snippet.text)}</b>`;
   composer.innerHTML =
-    `<div class="composer-snippet">${head}</div>` +
-    `<textarea placeholder="Comment on this element…" rows="${quick ? 1 : 3}"></textarea>` +
+    '<div class="leader"></div>' +
+    `<div class="composer-snippet"><b>${escape((target.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || anchor.snippet.text)}</b></div>` +
+    '<textarea placeholder="Comment on this element…"></textarea>' +
     '<div class="composer-actions">' +
     '<button class="cancel">Cancel</button>' +
     '<button class="primary submit">Post</button>' +
     '</div>';
-  el.shadow.appendChild(composer);
-  // Placed before the first paint, so the card never flashes where it isn't.
-  placeCards(el);
-  const ta = composer.querySelector('textarea') as HTMLTextAreaElement;
-  ta.value = carried;
-  // Synchronously, inside the handler that opened it: deferred to a timeout
-  // this is no longer a user gesture and iOS keeps the keyboard down — the
-  // field looks focused and nothing can be typed. `preventScroll`, because
-  // the page holds still while you type.
-  ta.focus({ preventScroll: true });
-  ta.setSelectionRange(carried.length, carried.length);
-  ta.addEventListener('input', () => saveDraft(el));
-  if (carried) saveDraft(el);
-  // The one exception to holding still: an element the panel would sit on
-  // top of cannot be "still on screen", so the page moves by the least that
-  // clears it — and not at all if that would push its top off the screen.
-  // Asked again as you type, because the field grows to four lines and the
-  // panel with it, back over the element it had just cleared.
-  if (quick) {
-    (ta.oninput = () => {
-      const r = target.getBoundingClientRect();
-      const over = r.bottom - composer.getBoundingClientRect().top + 12;
-      if (over > 0 && r.top - over > 8) scrollBy(0, over);
-    })();
-  }
-  // Cancel is NOT Done. It throws the draft away and hands you back the mode.
-  // The banner's Done leaves the mode, and never sits beside Post.
-  composer.querySelector('.cancel')?.addEventListener('click', () => {
-    ended = true;
-    closeComposer(el, composer);
+  const ta = field(composer);
+  ta.value = words;
+  ta.addEventListener('input', () => {
     saveDraft(el);
+    clearOf(composer);
   });
   const submit = composer.querySelector('.submit') as HTMLButtonElement;
   // Say it before the first attempt when the widget already knows.
   if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
   // Landed, or cancelled: nothing that happens to a send after that counts.
-  // Nor does one of other words: a refusal unlocks them, to edit and post.
   let ended = false;
-  /** Commenting is a MODE: posting leaves you in it, for the next element. */
+  const end = (): void => {
+    ended = true;
+    el.kept = el.kept.filter((c) => c !== composer);
+    const shown = composer.isConnected;
+    composer.remove();
+    // Landing off the page leaves alone what the reader went on to.
+    if (shown) exitFeedbackMode(el);
+    saveDraft(el);
+  };
+  composer.querySelector('.cancel')?.addEventListener('click', end);
+  // Nor does a send of other words: a refusal unlocks them, to edit and post.
   const landed = (text: string): boolean | undefined => {
     if (ended || ta.value.trim() !== text) return;
-    ended = true;
-    const shown = composer.isConnected;
-    if (shown) closeComposer(el, composer);
-    if (quick) {
-      // Back to the prompt with a tick, for the next element.
-      const tick = el.shadow.querySelector('.picker-banner .tick') as HTMLElement | null;
-      if (tick) {
-        tick.hidden = false;
-        setTimeout(() => {
-          tick.hidden = true;
-        }, SAVED_MS);
-      }
-    } else if (shown) {
-      // The card you typed in BECOMES the saved comment, where it stood, for
-      // a moment; the pin carries the thread after that.
-      composer.className = 'saved';
-      composer.innerHTML = `<div class="saved-on"><span class="tick">Saved</span>${head}</div><div class="saved-text">${escape(text)}</div>`;
-      el.shadow.appendChild(composer);
-      setTimeout(() => composer.remove(), SAVED_MS);
-    }
-    // It had been given up on, and written down as not sent.
-    if (composer.dataset.sent) saveDraft(el);
+    end();
     return ended;
   };
   // One post at a time. Enter is still live with the button disabled, and a
   // key held down repeats, so both doors read the button. The field holds
   // still too: words typed now would go with the card when the comment lands.
+  // The reader is not held: the page is theirs, Escape takes the composer off
+  // it and the send goes on, and a send that fails brings it back.
   const post = async (): Promise<void> => {
     const text = ta.value.trim();
     if (submit.disabled || !text || !el.user) return;
@@ -476,25 +430,18 @@ export function showComposer(
     const posted = await el.postNewThread(anchor, text, () => landed(text)).catch(() => null);
     if (posted) landed(text);
     if (ended) return;
-    composer.dataset.sent = 'no';
+    composer.dataset.sent = composer.isConnected ? 'no' : 'back';
     ta.readOnly = posted === null;
     submit.disabled = false;
     submit.textContent = 'Post';
-    if (!composer.isConnected) el.shadow.appendChild(composer);
-    saveDraft(el);
     if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
     else composerNote(composer, 'Not sent — send again.');
+    // Busy with another comment: it comes back when that one ends.
+    if (!el.feedbackMode && !openComposer(el)) showComposer(el, composer, false);
     placeCards(el);
+    saveDraft(el);
   };
   submit.addEventListener('click', () => void post());
   sendOnEnter(ta, () => void post());
-}
-
-/** Dismissing the composer — cancelled, escaped or posted — takes the
- *  element's outline with it, unless the reader has gone on to another. */
-function closeComposer(el: FeedbackWidgetEl, composer: Element): void {
-  composer.remove();
-  if (cardTarget.get(composer) !== el.hoverEl) return;
-  clearHighlight(el);
-  el.hoverEl = null;
+  return composer;
 }

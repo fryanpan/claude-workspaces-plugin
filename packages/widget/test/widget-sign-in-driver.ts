@@ -229,7 +229,7 @@ async function main(): Promise<void> {
     };
 
     await press(`${SHADOW}?.querySelector('.fab')`, 'the widget button');
-    // The mode's banner sits across the top, so the press is on the paragraph.
+    // The cue sits across the top, so the press is on the paragraph.
     await press(`document.getElementById('sailings')`, 'the paragraph');
     await poll('the composer', () =>
       cdp.evaluate(`!!${SHADOW}.querySelector('.composer textarea')`),

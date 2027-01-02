@@ -9,9 +9,9 @@ import type { Screen } from './widget-screen.ts';
  * composer, the dock) are measured from the screen's bottom edge, which is
  * exactly where such a bar sits. So on a mock with a fixed nav they covered
  * it: at 430 wide the prompt lay over every tab and took every tap, and at
- * 1180 the FAB sat on the last tab, where a tap left comment mode instead of
- * commenting. The widget cannot be hit-tested through, because the FAB is the
- * mode's off switch, so it stands on top of the bar instead: `widget.ts` adds
+ * 1180 the FAB sat on the last tab, where a tap cancelled the pick instead of
+ * commenting. The widget cannot be hit-tested through, because the FAB is what
+ * cancels a pick, so it stands on top of the bar instead: `widget.ts` adds
  * this height to `--cw-vv-bottom`, the offset every one of them already rides.
  *
  * Found by hit-testing just inside the screen's bottom edge at three points

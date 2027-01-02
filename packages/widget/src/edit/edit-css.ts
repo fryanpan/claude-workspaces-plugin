@@ -2,7 +2,7 @@
  * Edit mode's two sheets, minified by hand one rule a line (`widget-mic.ts`
  * says why): one for the widget's shadow root, one for the page.
  *
- * The banner reuses the comment mode's `.picker-banner` and its phone face
+ * The banner reuses the comment picker's `.picker-banner` and its phone face
  * `.quick`, and the review sheet reuses the dock's `.cw-dock-scrim` /
  * `.cw-modal`, all already in the widget's own sheet. What is here is only
  * what edit mode adds. Colours are the widget's thread palette: orange

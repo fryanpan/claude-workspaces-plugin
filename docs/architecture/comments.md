@@ -297,10 +297,20 @@ and the mark's position with a class-name variant per stylesheet — because a
 feature added to "comments" that reaches one surface out of four is the
 failure that module exists to make impossible.
 
-**The comment card stands where its comment will live.** In comment mode the
-composer is a card fixed to the right edge of the viewport at its element's
-height, joined to the element by a faint line, and on post it becomes the saved
-card with a tick; at phone width it is a compact panel along the bottom.
+**The comment button makes one comment.** A press arms one pick, and a small
+cue says to click or tap. The pick disarms the page and opens the one composer.
+A post that succeeds, Cancel or Escape ends it: the composer goes, the button
+is as it was, and the new pin is the only mark left. There is no mode to leave.
+While a comment is in flight its composer is locked and the page is free, so
+the reader may put it down with Escape and go on; if the send then fails, the
+same composer comes back with its words and "Not sent — send again.", and the
+resend carries the same `requestId`. Escape keeps unsent words as that
+element's draft, and Cancel discards them. `widget-picker.ts` owns all of this,
+and `widget-restore.ts` reopens one half-written comment after a reload.
+
+**The comment card stands beside its element.** The composer is a card fixed to
+the right edge of the viewport at its element's height, joined to the element
+by a faint line; at phone width it is a compact panel along the bottom.
 `widget-card.ts`, a top-level module of the widget package beside
 `widget-picker.ts`, decides where the card goes — beside the element, or below
 or above it when the element reaches into the margin, never over it — and is

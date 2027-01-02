@@ -234,7 +234,7 @@ export function renderControl(state: Config, go: (v: number | null) => void): vo
   if (!existing) {
     box.setAttribute(CONTROL_ATTR, '');
     // The widget's own chrome, so a comment is never anchored to the
-    // chevrons. In comment mode the widget's light styles also let taps
+    // chevrons. While a pick is armed the widget's light styles also let taps
     // through them to the page underneath (`injectLightStyles`).
     box.setAttribute(WIDGET_OWN_ATTR, '');
     box.style.cssText = [

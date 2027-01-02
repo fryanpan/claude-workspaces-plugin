@@ -76,7 +76,7 @@ export const MIC_CSS = [
   // The phone face folds the floating buttons away under its bottom panel,
   // and the mic wears .fab-list for its look and its slot, so it folded with
   // the thread list — leaving the one width where speaking beats typing with
-  // no mic in the mode at all. The mic is the exception, and it says so HERE
+  // no mic while commenting at all. The mic is the exception, and it says so HERE
   // rather than in the widget's own sheet: the widget ships to every mock
   // page under a gzip budget, and none of those pages has a mic to except.
   // Two classes beats the fold rule's one class plus its :has() on equal
@@ -152,7 +152,7 @@ export const MIC_CSS = [
  * `--cw-quick-h` so the mic and its readout can say in CSS that they stay
  * above it.
  *
- * The panel's height is its contents': the mode's prompt is one row, the
+ * The panel's height is its contents': the pick's cue is one row, the
  * composer is a row that grows to four lines as you type, and a workspace
  * that wants a signature adds a line of news and a button under that. A fixed
  * 74px slot cleared the short form by ten pixels and disappeared under the
