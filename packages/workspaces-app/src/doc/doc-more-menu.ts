@@ -3,6 +3,7 @@
  * life. Every reader of every kind of doc has it, because the way to sign out
  * is in it; "Archive this doc" joins it where the doc allows (doc-archive.ts).
  */
+import { SHOW_PARENT } from '../account/account-element.ts';
 
 function setMenu(doc: Document, open: boolean): void {
   const more = doc.getElementById('doc-more');
@@ -37,11 +38,14 @@ export function wireMoreMenu(doc: Document = document): () => void {
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') setMenu(doc, false);
   };
+  const show = (): void => setMenu(doc, true);
   more.addEventListener('click', toggle);
+  menu.addEventListener(SHOW_PARENT, show);
   doc.addEventListener('click', outside);
   doc.addEventListener('keydown', onKey);
   return () => {
     more.removeEventListener('click', toggle);
+    menu.removeEventListener(SHOW_PARENT, show);
     doc.removeEventListener('click', outside);
     doc.removeEventListener('keydown', onKey);
   };

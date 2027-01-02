@@ -17,6 +17,8 @@ import { otherTabs } from './other-tabs.ts';
 import { hasUnsent } from './sign-out.ts';
 
 const TAG = 'cw-account';
+/** Asks the menu an inline element stands in to open (doc/doc-more-menu.ts). */
+export const SHOW_PARENT = 'cw-account-show';
 const PERSON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-3.8 3.4-6 7-6s6.4 2.2 7 6"/></svg>';
 
@@ -62,6 +64,8 @@ function defineElement(): void {
   class AccountElement extends HTMLElement {
     menu: AccountMenu | null = null;
     private undo: Array<() => void> = [];
+    /** Show the menu this stands in. */
+    private reveal: () => void = () => {};
 
     connectedCallback(): void {
       const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
@@ -82,7 +86,8 @@ function defineElement(): void {
       };
       this.menu = accountMenu({
         menu: panel,
-        onShow: place,
+        // Inside More, a question or a failure brings More back with it.
+        onShow: () => (chip ? place() : this.reveal()),
         ...(chip ? { button: chip } : {}),
         localName: storedName() || 'Anonymous',
         signinHref: defaultSigninHref(location.pathname, location.search),
@@ -138,6 +143,11 @@ function defineElement(): void {
         shown = now;
         if (now) this.menu?.open();
         else this.menu?.close();
+      };
+      this.reveal = () => {
+        if (!parent.classList.contains('hidden')) return;
+        shown = true;
+        parent.dispatchEvent(new Event(SHOW_PARENT));
       };
       const watch = new MutationObserver(follow);
       watch.observe(parent, { attributes: true, attributeFilter: ['class'] });

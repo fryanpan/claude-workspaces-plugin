@@ -72,7 +72,7 @@ describe('the whiteboard shell', () => {
     expect(page.body['data-workspace-id']).toBe('w-1');
     expect(page.body['data-doc-id']).toBe('d-ferry');
     expect(page.title).toBe('Ferry &lt;flow&gt;');
-    expect(page.scripts).toEqual(['/app/whiteboard.js']);
+    expect(page.scripts).toEqual(['/app/account.js', '/app/whiteboard.js']);
   });
 
   it('loads the shared chrome first and the token layer last', async () => {
@@ -84,6 +84,6 @@ describe('the whiteboard shell', () => {
     expect(page.stylesheets[0]).toBe('/app/styles.css');
     expect(page.stylesheets.at(-1)).toBe('/app/tokens.css');
     expect(page.stylesheets).toContain('/app/whiteboard/excalidraw.css');
-    expect(page.scripts).toEqual(['/app/whiteboard.abc123.js']);
+    expect(page.scripts).toEqual(['/app/account.js', '/app/whiteboard.abc123.js']);
   });
 });

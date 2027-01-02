@@ -155,6 +155,22 @@ describe('a share link with an audience', () => {
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 
+  it('offers that address the way to another account, and back to the link', async () => {
+    const linkId = await mint([ALICE]);
+    const found: string[] = [];
+    await new HTMLRewriter()
+      .on('a[data-account-signout][data-stay]', {
+        element: (e) => void found.push(e.getAttribute('href') ?? ''),
+      })
+      .on('cw-account', { element: () => void found.push('chip') })
+      .transform(await onShareHost(`/s/${linkId}`, BOB))
+      .text();
+    expect(found).toEqual(['chip', '/cdn-cgi/access/logout']);
+    // A link that opens for nobody has no account to change.
+    const gone = await onShareHost('/s/no-such-link', BOB);
+    expect(await gone.text()).not.toContain('data-account-signout');
+  });
+
   it('for @domain, admits the domain only — not a lookalike, not a subdomain', async () => {
     const linkId = await mint(['@harborlight.example']);
     for (const outsider of [

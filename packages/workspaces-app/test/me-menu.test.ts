@@ -323,6 +323,25 @@ describe('signing out', () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  it('put away while it looks for unsent words, it works again when opened', async () => {
+    const signOut = vi.fn(async () => ({ ok: true, next: null }));
+    let found: (v: boolean) => void = () => {};
+    const unsent = () => new Promise<boolean>((ok) => void (found = ok));
+    wire(ALICE, { signOut, unsent });
+    button.click();
+    await shown();
+    item()?.click();
+    button.click();
+    button.click();
+    found(true);
+    await shown();
+    expect(menu.querySelector('.board-me-leave-go')).toBeNull();
+    item()?.click();
+    found(true);
+    await vi.waitFor(() => expect(menu.querySelector('.board-me-leave-go')).not.toBeNull());
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
   describe('asked by a link elsewhere on the page', () => {
     let account: AccountMenu;
     const link = (signOut: () => Promise<unknown>, unsent = false) => {

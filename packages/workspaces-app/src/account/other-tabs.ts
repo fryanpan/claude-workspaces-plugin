@@ -21,8 +21,12 @@ const POLL_MS = 1_500;
 /** Past any token's life after its session ended. */
 const GIVE_UP_AFTER = 40;
 
+/** A person, nobody, or `unknown`: the server did not say. */
+type Who = string | null;
+const UNKNOWN = 'unknown';
+
 type Message =
-  | { kind: 'signed-out'; who: string | null }
+  | { kind: 'signed-out'; who: Who }
   | { kind: 'drafts?'; ask: string }
   | { kind: 'drafts'; ask: string };
 
@@ -30,7 +34,7 @@ export interface OtherTabs {
   /** Does another tab hold unsent words? */
   anyUnsent(): Promise<boolean>;
   /** This tab has signed out: `who` is the person it was. */
-  signedOut(who: string | null): void;
+  signedOut(who: Who): void;
 }
 
 /** Who a session answer names, or null for nobody. */
@@ -41,13 +45,17 @@ export function whoOf(body: unknown): string | null {
 }
 
 /** Ask once. `unknown` is no answer at all, which says nothing. */
-async function askWho(): Promise<string | null | 'unknown'> {
+export async function askWho(signal?: AbortSignal): Promise<Who> {
   try {
-    const res = await fetch('/api/auth/session', { redirect: 'manual', cache: 'no-store' });
+    const res = await fetch('/api/auth/session', {
+      redirect: 'manual',
+      cache: 'no-store',
+      ...(signal ? { signal } : {}),
+    });
     if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) return null;
-    return res.ok ? whoOf(await res.json()) : 'unknown';
+    return res.ok ? whoOf(await res.json()) : UNKNOWN;
   } catch {
-    return 'unknown';
+    return UNKNOWN;
   }
 }
 
@@ -55,7 +63,7 @@ let leaving = false;
 let stopped = false;
 
 /** Put the old person's page away, then follow whoever is next. */
-function stopThisTab(who: string | null): void {
+function stopThisTab(left: Who): void {
   if (leaving || stopped) return;
   stopped = true;
   try {
@@ -80,10 +88,13 @@ function stopThisTab(who: string | null): void {
   // What still runs here may write this tab's storage once more on its way out.
   window.addEventListener('pagehide', () => sessionStorage.clear());
   void (async () => {
+    let who = left;
     for (let answered = 0; ; ) {
       const now = await askWho();
-      if (now !== 'unknown') {
+      if (now !== UNKNOWN) {
         answered++;
+        // Whoever still answers first may be the one who left.
+        if (who === UNKNOWN) who = now;
         if (now === null || now !== who || answered >= GIVE_UP_AFTER) break;
       }
       await new Promise((ok) => setTimeout(ok, POLL_MS));

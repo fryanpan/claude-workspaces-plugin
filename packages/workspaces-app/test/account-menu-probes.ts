@@ -1,6 +1,29 @@
 /** What `account-menu-browser-driver.ts` asks a page, as expressions to run in it. */
 export const SIGN_OUT = '.board-me-signout';
 
+export interface MenuReading {
+  page: string;
+  width: number;
+  /** The menu's words, as a reader sees them. */
+  signedInAs: string;
+  items: string[];
+  /** How far the page scrolls sideways with the menu open. */
+  sideways: number;
+  /** What in the top bar changed place or size when the menu opened. */
+  moved: string[];
+  /** The opener and the menu are wholly on screen. */
+  onScreen: boolean;
+  /** What in the bar the opener lies over. */
+  covers: string[];
+}
+
+/** What a browser holds of the person who used it. */
+export interface DeviceReading {
+  copies: number;
+  localKeys: string[];
+  sessionKeys: string[];
+}
+
 /** In the page: find through open shadow roots, and say what is drawn. */
 export const PAGE_HELPERS = `(() => {
   const all = (sel, root = document) => [

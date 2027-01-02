@@ -10,6 +10,7 @@ import { SIGNED_OUT_AT, whoOf } from '../src/account/other-tabs.ts';
 import { signOutDevice } from '../src/account/sign-out.ts';
 import { pageHasUnsent } from '../src/account/unsent.ts';
 import { CACHE_WHO_KEY, SIGNED_OUT } from '../src/doc-cache-dbs.ts';
+import { attachMarkdownComposer } from '../src/md-composer.ts';
 
 let logout: () => Promise<Response>;
 let sent: Array<{ url: string; body: unknown }>;
@@ -130,11 +131,11 @@ describe('pageHasUnsent', () => {
 
   it('sees an unsent reply in the rich composer', () => {
     sessionStorage.clear();
-    document.body.innerHTML =
-      '<div class="md-composer"><div contenteditable="true"><p></p></div></div>';
+    document.body.innerHTML = '<form><textarea></textarea></form>';
+    const box = document.querySelector('textarea') as HTMLTextAreaElement;
+    attachMarkdownComposer(box);
     expect(pageHasUnsent()).toBe(false);
-    const p = document.querySelector('.md-composer p');
-    if (p) p.textContent = 'Saltmarsh, maybe';
+    box.value = 'Saltmarsh, maybe';
     expect(pageHasUnsent()).toBe(true);
   });
 });

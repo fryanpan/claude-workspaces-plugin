@@ -21,15 +21,15 @@ function* roots(root: Document | ShadowRoot): Generator<Document | ShadowRoot> {
   for (const el of root.querySelectorAll('*')) if (el.shadowRoot) yield* roots(el.shadowRoot);
 }
 
+/** A rich composer keeps its words in the textarea it covers, so the boxes
+ *  are all there is to read. One a page fills with saved words says so with
+ *  `defaultValue`. */
 function typed(root: Document | ShadowRoot): boolean {
   for (const t of root.querySelectorAll('textarea')) {
     if (!t.readOnly && !t.disabled && t.value.trim() && t.value !== t.defaultValue) return true;
   }
   for (const i of root.querySelectorAll<HTMLInputElement>('input.thread-answer-input')) {
     if (i.value.trim()) return true;
-  }
-  for (const e of root.querySelectorAll('.md-composer [contenteditable="true"]')) {
-    if (e.textContent?.trim()) return true;
   }
   return false;
 }

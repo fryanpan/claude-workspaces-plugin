@@ -33,30 +33,15 @@ import {
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { accessHarness } from '../../server/test/access-share.ts';
-import { DEVICE, OPENER, PAGE_HELPERS, READ_MENU, SIGN_OUT } from './account-menu-probes.ts';
-
-export interface MenuReading {
-  page: string;
-  width: number;
-  /** The menu's words, as a reader sees them. */
-  signedInAs: string;
-  items: string[];
-  /** How far the page scrolls sideways with the menu open. */
-  sideways: number;
-  /** What in the top bar changed place or size when the menu opened. */
-  moved: string[];
-  /** The opener and the menu are wholly on screen. */
-  onScreen: boolean;
-  /** What in the bar the opener lies over. */
-  covers: string[];
-}
-
-/** What a browser holds of the person who used it. */
-export interface DeviceReading {
-  copies: number;
-  localKeys: string[];
-  sessionKeys: string[];
-}
+import {
+  DEVICE,
+  type DeviceReading,
+  type MenuReading,
+  OPENER,
+  PAGE_HELPERS,
+  READ_MENU,
+  SIGN_OUT,
+} from './account-menu-probes.ts';
 
 export interface AccountMenuReading {
   menus: MenuReading[];
@@ -97,7 +82,10 @@ async function until<T>(what: string, read: () => Promise<T | null>, ms = 30_000
   const end = Date.now() + ms;
   while (Date.now() < end) {
     // A read during a navigation throws; the next one reaches the new page.
-    const v = await read().catch(() => null);
+    const v = await withTimeout(read(), 10_000, what).catch((e: Error) => {
+      if (e.message.includes('did not finish')) step(e.message);
+      return null;
+    });
     if (v !== null && v !== undefined && v !== false) return v;
     await sleep(100);
   }
@@ -105,6 +93,8 @@ async function until<T>(what: string, read: () => Promise<T | null>, ms = 30_000
 }
 
 let browser: { proc: ChildProcess; profile: string } | undefined;
+/** What the page showed when the run failed. */
+let whatItShows: () => Promise<void> = async () => {};
 
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'account-menu-'));
@@ -257,11 +247,26 @@ async function main(): Promise<void> {
       ],
     });
 
+    whatItShows = async () => {
+      const seen = await tab.evaluate(
+        'location.href + " | " + document.body.innerText.slice(0, 600)',
+      );
+      step(`the page: ${String(seen)}; exceptions: ${JSON.stringify(errors)}`);
+    };
+    for (const t of [tab, other]) {
+      t.on('Page.javascriptDialogOpening', (p) => {
+        errors.push(`a dialog: ${String(p.message)}`);
+        void t.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      });
+      t.on('Inspector.targetCrashed', () => step('a page crashed'));
+    }
+
     const signInAs = async (t: Cdp, email: string) =>
       t.send('Network.setExtraHTTPHeaders', { headers: await proof(email) });
     const open = async (t: Cdp, host: string, path: string) => {
       const loaded = t.once('Page.loadEventFired');
-      await t.send('Page.navigate', { url: `http://${host}:${port}${path}` });
+      const url = `http://${host}:${port}${path}`;
+      await withTimeout(t.send('Page.navigate', { url }), 30_000, `${path} to open`);
       await withTimeout(loaded, 30_000, `${path} to load`);
     };
     const size = (t: Cdp, s: { width: number; height: number }) =>
@@ -308,14 +313,17 @@ async function main(): Promise<void> {
       await until(`${page}: the opener`, async () => tab.evaluate(`!!${OPENER} || null`));
       const before = await settled();
       await openMenu(tab);
+      step('  open');
       const after = new Map(await barBoxes());
       const read = (await tab.evaluate(READ_MENU)) as Omit<MenuReading, 'page' | 'width' | 'moved'>;
       const moved = before.filter(([k, v]) => after.get(k) !== v).map(([k]) => k);
       menus.push({ page, width: s.width, moved, ...read });
       if (shots) {
-        const shot = (await tab.send('Page.captureScreenshot', { format: 'png' })) as {
-          data: string;
-        };
+        const shot = (await withTimeout(
+          tab.send('Page.captureScreenshot', { format: 'png' }),
+          15_000,
+          `the picture of ${page}`,
+        )) as { data: string };
         writeFileSync(
           join(shots, `account-menu-${page.replace(/\W+/g, '-')}-${s.width}.png`),
           Buffer.from(shot.data, 'base64'),
@@ -467,6 +475,11 @@ async function main(): Promise<void> {
       errors,
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
+  } catch (e) {
+    // Said before the cleanup, which may not come back from a broken page.
+    step(String(e));
+    await withTimeout(whatItShows(), 5_000, 'reading the page').catch((x) => step(String(x)));
+    throw e;
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);
     await handle?.stop();

@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pageHasUnsent } from '../src/account/unsent.ts';
 import {
   type ReviewCriteria,
   criteriaNote,
@@ -84,6 +85,14 @@ describe('the review-item criteria field', () => {
     // "somebody wrote these" — it is the difference between reading a shipped
     // opinion and reading their own.
     expect(f.note.textContent).toContain('judged against it');
+  });
+
+  it('holds unsent words only once somebody types, so a sign-out does not ask', async () => {
+    const f = mount();
+    await f.handle.refresh();
+    expect(pageHasUnsent()).toBe(false);
+    f.box.value = OWN_TEXT;
+    expect(pageHasUnsent()).toBe(true);
   });
 
   it('says when the board has written its own (control)', async () => {

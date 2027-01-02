@@ -120,7 +120,11 @@ export function accountMenu(opts: MeMenuOpts): AccountMenu {
         name,
       ));
 
+  /** Counts the times the menu was put away, so what was still being asked
+   *  then knows that it was. */
+  let closed = 0;
   const close = () => {
+    closed++;
     stopAsking?.();
     menu.classList.add('hidden');
     button?.setAttribute('aria-expanded', 'false');
@@ -210,7 +214,10 @@ export function accountMenu(opts: MeMenuOpts): AccountMenu {
     busy = true;
     try {
       const session = asked;
+      const before = closed;
       if (await opts.unsent?.()) {
+        // Put away while the other tabs were asked: a no, like Cancel.
+        if (closed !== before) return true;
         show();
         const yes = await confirmLoss();
         if (!menu.classList.contains('hidden')) renderMenu(session);
@@ -269,7 +276,11 @@ export function accountMenu(opts: MeMenuOpts): AccountMenu {
     menu.querySelector('.board-me-agent-disconnect')?.addEventListener('click', () => again(true));
     menu.querySelector('.board-me-agent-cancel')?.addEventListener('click', () => again(false));
     menu.querySelector('.board-me-agent-go')?.addEventListener('click', () => {
-      void opts.agent?.disconnect().then(() => again(false));
+      void opts.agent?.disconnect().then(() => {
+        confirmingAgent = false;
+        // Not over the question about unsent words, which comes back here.
+        if (!stopAsking) renderMenu(session);
+      });
     });
   };
 
@@ -328,7 +339,8 @@ export function accountMenu(opts: MeMenuOpts): AccountMenu {
   };
 
   /** Still open, and nothing else has been drawn since it asked. */
-  const waitsForSession = () => !menu.classList.contains('hidden') && asked === null && !busy;
+  const waitsForSession = () =>
+    !menu.classList.contains('hidden') && asked === null && stopAsking === null;
 
   const onClick = () => {
     if (menu.classList.contains('hidden')) open();

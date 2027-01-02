@@ -64,4 +64,22 @@ describe('the More menu', () => {
     root?.querySelector<HTMLElement>('b')?.click();
     expect(open()).toBe(true);
   });
+
+  it('comes back to say that a sign-out failed, when it was closed meanwhile', async () => {
+    const session = globalThis.fetch;
+    let fail: (e: Error) => void = () => {};
+    const logout = vi.fn(() => new Promise<Response>((_, no) => void (fail = no)));
+    vi.stubGlobal('fetch', (url: string) => (url === '/api/auth/logout' ? logout() : session(url)));
+    el('doc-more').click();
+    const root = document.querySelector('cw-account')?.shadowRoot;
+    const out = () => root?.querySelector<HTMLElement>('.board-me-signout');
+    await vi.waitFor(() => expect(out()).toBeTruthy());
+    out()?.click();
+    await vi.waitFor(() => expect(logout).toHaveBeenCalled());
+    document.querySelector('p')?.click();
+    expect(open()).toBe(false);
+    fail(new TypeError('offline'));
+    await vi.waitFor(() => expect(open()).toBe(true));
+    expect(root?.querySelector('[role=alert]')?.textContent).toContain('Couldn’t sign out');
+  });
 });

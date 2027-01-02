@@ -7,7 +7,7 @@
  */
 import { SHELL_CACHE } from '@claude-workspaces/core/kept-shell';
 import { CACHE_WHO_KEY, clearDocCache } from '../doc-cache-dbs.ts';
-import { SIGNED_OUT_AT, otherTabs, whoOf } from './other-tabs.ts';
+import { SIGNED_OUT_AT, askWho, otherTabs } from './other-tabs.ts';
 import { pageHasUnsent } from './unsent.ts';
 
 /** `next`: where to go, or null to load the page again. */
@@ -97,12 +97,7 @@ async function endSession(stay: boolean): Promise<LeaveResult> {
 /** Sign out. `stay`: come back to this page after signing in, not to `/`. */
 export async function signOutDevice(o: { stay: boolean }): Promise<LeaveResult> {
   // Asked before, because afterwards there is nobody to name.
-  const who = await fetch('/api/auth/session', {
-    redirect: 'manual',
-    signal: AbortSignal.timeout(4_000),
-  })
-    .then(async (r) => (r.ok ? whoOf(await r.json()) : null))
-    .catch(() => null);
+  const who = await askWho(AbortSignal.timeout(4_000));
   const ended = await endSession(o.stay);
   if (!ended.ok) return ended;
   // The other tabs first: one still open would write its copies back.
