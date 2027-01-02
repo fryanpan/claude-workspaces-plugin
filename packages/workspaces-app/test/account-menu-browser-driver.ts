@@ -34,6 +34,8 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { accessHarness } from '../../server/test/access-share.ts';
 import { buildWidget, frameSessions, frameSurface } from '../../widget/test/frame-driver-kit.ts';
+import { keptPages } from './account-menu-kept-pages.ts';
+import { DIFF_WORDS, click, openMenu, openUrl, step, tideRepo, until } from './account-menu-kit.ts';
 import {
   type AccountMenuReading,
   DEVICE,
@@ -58,24 +60,6 @@ const SIZES = [
   { width: 430, height: 932 },
 ] as const;
 const DOC_WORDS = 'Saltmarsh tide table';
-
-const step = (what: string): void => {
-  process.stderr.write(`[account-menu-driver] ${what}\n`);
-};
-
-async function until<T>(what: string, read: () => Promise<T | null>, ms = 30_000): Promise<T> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    // A read during a navigation throws; the next one reaches the new page.
-    const v = await withTimeout(read(), 10_000, what).catch((e: Error) => {
-      if (e.message.includes('did not finish')) step(e.message);
-      return null;
-    });
-    if (v !== null && v !== undefined && v !== false) return v;
-    await sleep(100);
-  }
-  throw new Error(`never happened: ${what}`);
-}
 
 let browser: { proc: ChildProcess; profile: string } | undefined;
 /** What the page showed when the run failed. */
@@ -154,6 +138,11 @@ async function main(): Promise<void> {
     const wb = (await post(`/workspaces/${ws}/whiteboards`, { title: 'Ferry flow' })) as {
       url: string;
     };
+    const review = (await post(`/workspaces/${ws}/attachments`, tideRepo(dir))) as {
+      files?: { docId: string }[];
+    };
+    const diff = review.files?.[0]?.docId;
+    if (!diff) throw new Error(`no diff page: ${JSON.stringify(review)}`);
     const join_ = async (board: string, emails: string[]) => {
       server.shareLinks.addToAudience(board, emails, 'Harborlight');
       for (const email of emails) {
@@ -261,37 +250,15 @@ async function main(): Promise<void> {
 
     const signInAs = async (t: Cdp, email: string) =>
       t.send('Network.setExtraHTTPHeaders', { headers: await proof(email) });
-    const open = async (t: Cdp, host: string, path: string) => {
-      const loaded = t.once('Page.loadEventFired');
-      const url = `http://${host}:${port}${path}`;
-      await withTimeout(t.send('Page.navigate', { url }), 30_000, `${path} to open`);
-      await withTimeout(loaded, 30_000, `${path} to load`);
-    };
+    const open = (t: Cdp, host: string, path: string) =>
+      openUrl(t, `http://${host}:${port}${path}`);
     const size = (t: Cdp, s: { width: number; height: number }) =>
       t.send('Emulation.setDeviceMetricsOverride', {
         ...s,
         deviceScaleFactor: 1,
         mobile: s.width < 600,
       });
-    const click = async (t: Cdp, expr: string, what: string) => {
-      const at = await until(
-        what,
-        async () =>
-          t.evaluate(
-            `(() => { const e = ${expr}; if (!e) return null; const r = __am.box(e); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; })()`,
-          ) as Promise<{ x: number; y: number } | null>,
-      );
-      for (const type of ['mousePressed', 'mouseReleased']) {
-        await t.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
-      }
-    };
     const pathOf = (t: Cdp) => t.evaluate('location.pathname') as Promise<string>;
-    const openMenu = async (t: Cdp) => {
-      await click(t, OPENER, 'the account opener');
-      await until('the sign-out item', async () =>
-        t.evaluate(`!!__am.find('${SIGN_OUT}') || null`),
-      );
-    };
     /** Every element in the bar, by name, where it is now. */
     const barBoxes = () =>
       tab.evaluate(
@@ -311,6 +278,10 @@ async function main(): Promise<void> {
       // A tab behind another draws no frame to take.
       await tab.send('Page.bringToFront');
       if (page === 'mock') await until('the mock to draw', () => inMock.eval(MOCK_DRAWN));
+      if (page === 'diff') {
+        const drawn = `document.querySelector('#editor .cm-content')?.textContent.includes('${DIFF_WORDS}')`;
+        await until('the changed line', async () => tab.evaluate(`${drawn} || null`));
+      }
       await until(`${page}: the opener`, async () => tab.evaluate(`!!${OPENER} || null`));
       const before = await settled();
       await openMenu(tab);
@@ -338,6 +309,7 @@ async function main(): Promise<void> {
       ['board', B],
       ['home', `${B}/home`],
       ['doc', `${B}/docs/${doc}`],
+      ['diff', `${B}/docs/${encodeURIComponent(diff)}`],
       ['mock', `${B}/mockups/${mock}`],
       ['whiteboard', new URL(wb.url, local).pathname],
       ['settings', '/settings/prompts'],
@@ -462,6 +434,8 @@ async function main(): Promise<void> {
     await until('the logout page', async () => (logouts.length > count ? true : null));
     const refused = { heading, returnTo: logouts.at(-1) ?? '' };
 
+    const kept = await keptPages(tab, { dir, appDist, widgetDist });
+
     tab.close();
     other.close();
     const reading: AccountMenuReading = {
@@ -473,6 +447,7 @@ async function main(): Promise<void> {
         heading: refused.heading,
         returnTo: refused.returnTo.replace(aliceOnly, '<board>').replace(String(port), '<port>'),
       },
+      kept,
       errors,
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);

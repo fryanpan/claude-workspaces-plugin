@@ -24,6 +24,20 @@ export interface DeviceReading {
   sessionKeys: string[];
 }
 
+/** Whether a board and a doc started from the copies the service worker kept. */
+interface FromCopy {
+  board: boolean;
+  doc: boolean;
+}
+
+/** One person's kept pages, a sign-out, then the next person's first visit. */
+export interface KeptPagesReading {
+  first: { fromCopy: FromCopy; keys: string[]; name: string };
+  /** What the cache of kept pages holds once the first has signed out. */
+  keysAfter: string[];
+  next: { fromCopy: FromCopy; name: string };
+}
+
 /** What the driver prints. */
 export interface AccountMenuReading {
   menus: MenuReading[];
@@ -39,6 +53,7 @@ export interface AccountMenuReading {
     thenSignedInAs: string[];
   };
   refused: { heading: string; returnTo: string };
+  kept: KeptPagesReading;
   errors: string[];
 }
 
