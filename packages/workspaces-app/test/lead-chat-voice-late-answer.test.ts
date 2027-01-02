@@ -17,6 +17,8 @@ import { type FakeSocket, fakeVoice } from './lead-chat-voice-fakes.ts';
 /** A context that counts what it was asked to play. */
 function speakers() {
   const played = { sounds: 0 };
+  /** When each sound starts, in the context's seconds. */
+  const startsAt: number[] = [];
   const context = {
     sampleRate: 24_000,
     currentTime: 0,
@@ -26,11 +28,14 @@ function speakers() {
     createBuffer: () => ({ copyToChannel: () => {} }),
     createBufferSource: () => ({
       connect: () => {},
-      start: () => void played.sounds++,
+      start: (at: number) => {
+        played.sounds++;
+        startsAt.push(at);
+      },
       stop: () => {},
     }),
   } as unknown as PlaybackContext;
-  return { played, context };
+  return { played, startsAt, context };
 }
 
 const ANSWER = 'The Riverbend ferry runs at noon.';
@@ -59,7 +64,7 @@ describe('a late answer from the lead', () => {
   /** Voice on, one question asked, and the lead took it to work on. */
   async function asked() {
     const fake = fakeVoice();
-    const { played, context } = speakers();
+    const { played, startsAt, context } = speakers();
     voice = createLeadVoice({
       ...fake.seams,
       playbackContext: () => context,
@@ -76,7 +81,7 @@ describe('a late answer from the lead', () => {
     ws.serve({ type: 'turn-end', text: 'is the ferry running' });
     ws.serve({ type: 'reply', spoken: '', ...reply, route: 'agent' });
     await vi.advanceTimersByTimeAsync(0);
-    return { fake, ws, played, voice };
+    return { fake, ws, played, startsAt, voice };
   }
 
   it('is said on an open socket while voice is still on, five minutes later', async () => {
@@ -108,6 +113,58 @@ describe('a late answer from the lead', () => {
     expect(played.sounds).toBe(1);
     expect(fake.mic.starts).toBe(micStarts);
     expect(next.messages().filter((m) => m.type === 'start')).toHaveLength(0);
+  });
+
+  /** The first reply: the lead says what it will do, and the result follows. */
+  const sayFirst = (ws: FakeSocket): void => {
+    ws.serve({
+      type: 'reply',
+      spoken: 'I’ll check.',
+      ...reply,
+      route: 'lead-answer',
+      more: true,
+    });
+    ws.serve({ type: 'audio-start', sampleRate: 24_000 });
+    ws.onmessage?.({ data: sound });
+    ws.serve({ type: 'audio-end' });
+  };
+
+  it('says a first reply, listens again, then says the result', async () => {
+    const { ws, played, voice } = await asked();
+    const starts = () => ws.messages().filter((m) => m.type === 'start').length;
+    const before = starts();
+    sayFirst(ws);
+    expect(played.sounds).toBe(1);
+    expect(voice.state().phase).toBe('speaking');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(voice.state().phase).toBe('listening');
+    expect(starts()).toBe(before + 1);
+    say(ws);
+    expect(played.sounds).toBe(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(voice.state().phase).toBe('listening');
+  });
+
+  it('a result that follows at once is played after the first reply, not over it', async () => {
+    const { ws, startsAt } = await asked();
+    sayFirst(ws);
+    say(ws);
+    expect(startsAt).toHaveLength(2);
+    const [first = 0, second = 0] = startsAt;
+    // 800 samples at 24 kHz.
+    expect(second).toBeGreaterThanOrEqual(first + 800 / 24_000);
+  });
+
+  it('still owes the result after a first reply: a dropped socket reopens for it', async () => {
+    const { fake, ws, played } = await asked();
+    sayFirst(ws);
+    ws.onclose?.();
+    await vi.advanceTimersByTimeAsync(OWED_RETRY_MS);
+    const next = fake.socket();
+    expect(next).not.toBe(ws);
+    next.open();
+    say(next);
+    expect(played.sounds).toBe(2);
   });
 
   it('gives up on reopening after a bounded number of tries', async () => {

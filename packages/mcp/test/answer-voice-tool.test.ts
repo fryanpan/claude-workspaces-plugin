@@ -184,6 +184,27 @@ describe('answer_voice — the lead answers out loud', () => {
     expect(String(out.note)).toMatch(/task or a thread/);
   });
 
+  it('a first reply says the result follows, and what to do when no page waits', async () => {
+    const first = { workspaceId: 'w-board', text: 'I’ll check the timetable.', more: true };
+    payload(await call('answer_voice', { ...first, queueId: 'vq-live' }));
+    expect(last().body).toEqual({
+      agentId: expect.stringMatching(/^agent-/),
+      text: 'I’ll check the timetable.',
+      more: true,
+    });
+    const gone = payload(await call('answer_voice', { ...first, queueId: 'vq-gone' }));
+    expect(String(gone.note)).toMatch(/result on the task/);
+  });
+
+  it('refuses a first reply that is silent or carries a minute', async () => {
+    const before = answerPosts().length;
+    const row = { workspaceId: 'w-board', queueId: 'vq-live', more: true };
+    expect((await call('answer_voice', { ...row, silent: true })).result?.isError).toBe(true);
+    const kept = await call('answer_voice', { ...row, text: 'I’ll look.', minute: 'Kept.' });
+    expect(kept.result?.isError).toBe(true);
+    expect(answerPosts().length).toBe(before);
+  });
+
   it('a silent answer posts no words, so the page plays nothing', async () => {
     const out = payload(
       await call('answer_voice', { workspaceId: 'w-board', queueId: 'vq-live', silent: true }),

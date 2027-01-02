@@ -130,6 +130,30 @@ describe('spoken reply', () => {
     expect(h.label()).not.toBe('Sent · working on it');
   });
 
+  it('after a first reply the panel goes back to working, then says the result', async () => {
+    const h = harness();
+    h.mic.dispatchEvent(new Event('pointerdown'));
+    h.socket.open();
+    h.socket.reply({ type: 'turn-end', text: 'go research ferry fares' });
+    h.socket.reply({ type: 'working' });
+    h.socket.reply({ type: 'reply', spoken: '', detail: [], asking: false, route: 'agent' });
+    const say = (spoken: string, more?: true) => {
+      const words = { spoken, detail: [], asking: false, route: 'lead-answer' };
+      h.socket.reply({ type: 'reply', ...words, ...(more ? { more } : {}) });
+      h.socket.reply({ type: 'audio-start', sampleRate: 24000 });
+      h.socket.audio([4000]);
+      expect(h.label()).toBe('Speaking');
+      h.socket.reply({ type: 'audio-end' });
+    };
+    say('I’ll compare the fares.', true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.label()).toBe('Sent · working on it');
+    say('They start at twelve.');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.label()).toBe('Done');
+    expect(h.play.started).toHaveLength(2);
+  });
+
   it('a silent lead answer, or a turn another page sent, ends the wait with nothing said or claimed', async () => {
     for (const late of [
       { spoken: '', detail: [], asking: false, route: 'lead-answer' },
