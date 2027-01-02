@@ -223,9 +223,62 @@ describe('a reply', () => {
     await passes(0);
     expect(sends[retry]?.id, 'CONTROL: the same reply').toBe(sends[0]?.id);
     sends[0]?.land();
+    await passes(0);
+    sends[1]?.land();
     await passes(60_000);
     expect(pop.isConnected).toBe(false);
   });
+
+  it('edited after a refusal stays when the first words land, and comes back if it fails', async () => {
+    const pop = await open();
+    await passes(8_000);
+    sends[1]?.refuse();
+    await passes(0);
+    expect(field(pop).readOnly, 'CONTROL: refused').toBe(false);
+    field(pop).value = SECOND;
+    press(pop, '.submit');
+    await passes(0);
+    sends[0]?.land();
+    await passes(0);
+    expect(pop.isConnected).toBe(true);
+    sends.find((s) => s.text === SECOND)?.refuse();
+    await passes(0);
+    expect(pop.isConnected).toBe(true);
+    expect(field(pop).value).toBe(SECOND);
+  });
+});
+
+it('an edit posted after a refusal is not taken for the first words when they land', async () => {
+  const el = await mounted();
+  const card = write(el, 'title', FIRST);
+  press(card, '.submit');
+  await passes(8_000);
+  sends[1]?.refuse();
+  await passes(0);
+  field(card).value = SECOND;
+  press(card, '.submit');
+  await passes(0);
+  sends[0]?.land();
+  await passes(0);
+  expect(el.shadow.querySelector('.saved')).toBeNull();
+  sends.find((s) => s.text === SECOND)?.refuse();
+  await passes(0);
+  expect(card.isConnected).toBe(true);
+  expect(field(card).value).toBe(SECOND);
+});
+
+it('a refused comment left as it was goes when an earlier send lands', async () => {
+  const el = await mounted();
+  const card = write(el, 'title', FIRST);
+  press(card, '.submit');
+  await passes(8_000);
+  sends[1]?.refuse();
+  await passes(0);
+  expect(field(card).readOnly, 'CONTROL: refused').toBe(false);
+  sends[0]?.land();
+  await passes(0);
+  expect(el.shadow.querySelector('.composer')).toBeNull();
+  expect(draft()).toBeNull();
 });
 
 it('a refused comment can be edited, and an earlier send landing leaves the edit alone', async () => {
