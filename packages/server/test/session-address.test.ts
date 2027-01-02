@@ -128,13 +128,14 @@ describe('the address in the session answer', () => {
   });
 
   it('is not there for another origin', async () => {
-    for (const theirs of [
+    const others: Record<string, string>[] = [
       { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
       { origin: 'https://evil.example' },
       { origin: 'null' },
       { origin: 'http://127.0.0.1:5173', 'sec-fetch-site': 'same-site' },
       { 'sec-fetch-site': 'same-site' },
-    ]) {
+    ];
+    for (const theirs of others) {
       expectNoAddress(await session({ cookie: own.cookie ?? '', ...theirs }));
     }
   });
