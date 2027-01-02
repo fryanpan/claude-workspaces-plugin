@@ -130,6 +130,23 @@ export interface PageLoadClock {
   /** The main content has been put in the DOM. Stamped on the next frame, so
    *  the number is when it was painted rather than when it was written. */
   contentShown(): void;
+  /** The main content came in the page's own HTML, so it was on screen before
+   *  this script ran. Stamped from the browser's record of its first paint. */
+  contentInHtml(): void;
+}
+
+/**
+ * When the HTML's own content was on screen: the first paint, or the end of
+ * the HTML when a paint came before all of it had arrived. Null where the
+ * browser kept no first paint, as for a page opened in a hidden tab.
+ */
+function msToHtmlShown(): number | null {
+  const paint = performance.getEntriesByName('first-contentful-paint')[0];
+  if (!paint) return null;
+  const nav = performance.getEntriesByType('navigation')[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  return Math.round(Math.max(paint.startTime, nav?.responseEnd ?? 0));
 }
 
 /**
@@ -166,17 +183,20 @@ export function startPageLoadReport(opts: {
     );
   };
   const deadline = setTimeout(() => send(null), opts.deadlineMs ?? PAGE_LOAD_DEADLINE_MS);
+  const contentShown = (shownAt: () => number | null = () => null): void => {
+    if (sent) return;
+    const stamp = (): void => send(shownAt() ?? Math.round(performance.now()));
+    // A tab opened in the background paints no frame until it is shown, and
+    // waiting for one would report the reader's delay as the page's.
+    if (document.visibilityState === 'hidden') stamp();
+    else requestAnimationFrame(stamp);
+  };
   return {
     setPage(next) {
       page = next;
     },
-    contentShown() {
-      if (sent) return;
-      // A tab opened in the background paints no frame until it is shown, and
-      // waiting for one would report the reader's delay as the page's.
-      if (document.visibilityState === 'hidden') send(Math.round(performance.now()));
-      else requestAnimationFrame(() => send(Math.round(performance.now())));
-    },
+    contentShown: () => contentShown(),
+    contentInHtml: () => contentShown(msToHtmlShown),
   };
 }
 

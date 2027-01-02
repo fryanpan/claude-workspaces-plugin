@@ -48,8 +48,16 @@ export async function click(t: Cdp, expr: string, what: string): Promise<void> {
 }
 
 export async function openMenu(t: Cdp): Promise<void> {
+  const isOpen = async () => t.evaluate(`!!__am.find('${SIGN_OUT}') || null`);
+  // A page that is still starting can move the opener between the read of its
+  // place and the click, so a click that opened nothing is made again.
+  for (let tries = 1; tries < 4; tries++) {
+    await click(t, OPENER, 'the account opener');
+    if (await until('the sign-out item', isOpen, 5_000).catch(() => null)) return;
+    step(`click ${tries} on the account opener opened nothing`);
+  }
   await click(t, OPENER, 'the account opener');
-  await until('the sign-out item', async () => t.evaluate(`!!__am.find('${SIGN_OUT}') || null`));
+  await until('the sign-out item', isOpen);
 }
 
 /** What the second commit of `tideRepo` adds. */
