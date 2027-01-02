@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { hostname, networkInterfaces } from 'node:os';
 import { syncWaits } from './sync-waits.ts';
 
@@ -41,21 +42,73 @@ export const tailscaleStatuses = (
   binaries: readonly string[] = TAILSCALE_BINARIES,
 ): Iterable<string> => (process.env.CW_TEST_BIND_HOST ? [] : tailscaleStatus(binaries));
 
+/** The MagicDNS name in one status, or null when it has none. */
+function dnsNameIn(status: string): string | null {
+  try {
+    const j = JSON.parse(status) as { Self?: { DNSName?: string } };
+    return j.Self?.DNSName?.replace(/\.$/, '') || null;
+  } catch {
+    return null; // not a status
+  }
+}
+
 /** This machine's MagicDNS name, from the first status that has one. */
 export function tailscaleHost(statuses: Iterable<string> = tailscaleStatuses()): string | null {
   for (const status of statuses) {
-    try {
-      const j = JSON.parse(status) as { Self?: { DNSName?: string } };
-      const dns = j.Self?.DNSName?.replace(/\.$/, '');
-      if (dns) return dns;
-    } catch {
-      // not a status: try the next binary
-    }
+    const dns = dnsNameIn(status);
+    if (dns) return dns;
   }
   return null;
 }
 
+/** How long a background `tailscale status` may run before it is stopped. */
+const STATUS_TIMEOUT_MS = 30_000;
+
+/**
+ * {@link tailscaleHost} without holding the event loop: every other request
+ * is answered while the command runs. Rejects when a command was stopped for
+ * taking too long, because that says nothing about the name.
+ */
+export async function tailscaleHostLater(
+  binaries: readonly string[] = TAILSCALE_BINARIES,
+  timeoutMs = STATUS_TIMEOUT_MS,
+): Promise<string | null> {
+  if (process.env.CW_TEST_BIND_HOST) return null;
+  for (const bin of binaries) {
+    let status: string;
+    try {
+      await access(bin);
+      const proc = Bun.spawn({
+        cmd: [bin, 'status', '--json'],
+        stdout: 'pipe',
+        stderr: 'ignore',
+        timeout: timeoutMs,
+        killSignal: 'SIGKILL',
+      });
+      status = await new Response(proc.stdout).text();
+      await proc.exited;
+      if (proc.signalCode) throw new StatusTimeout();
+    } catch (e) {
+      if (e instanceof StatusTimeout) throw e;
+      continue; // not installed, or would not start: try the next binary
+    }
+    const dns = dnsNameIn(status);
+    if (dns) return dns;
+  }
+  return null;
+}
+
+class StatusTimeout extends Error {
+  constructor() {
+    super('tailscale status did not finish');
+  }
+}
+
 export function lanHostnames(): string[] {
+  return syncWaits.time('network names', readLanHostnames);
+}
+
+function readLanHostnames(): string[] {
   const out: string[] = [];
   const h = hostname().replace(/\.local$/, '');
   if (h) out.push(`${h}.local`);
@@ -68,31 +121,75 @@ export function lanHostnames(): string[] {
   return out;
 }
 
-/**
- * Cache the host across calls — `tailscale status` shells out and we
- * embed `reviewUrl` on every doc response. TTL'd at 60s so a server
- * started before the tailscale daemon eventually picks up the
- * MagicDNS name without a restart.
- */
-let cachedPublicHost: string | undefined;
-let cachedAt = 0;
-const HOST_TTL_MS = 60_000;
-export function publicHost(): string {
-  const now = Date.now();
-  if (cachedPublicHost !== undefined && now - cachedAt < HOST_TTL_MS) return cachedPublicHost;
-  const ts = tailscaleHost();
-  if (ts) {
-    cachedPublicHost = ts;
-  } else {
-    const [first] = lanHostnames();
-    cachedPublicHost = first ?? 'localhost';
-  }
-  cachedAt = now;
-  return cachedPublicHost;
+/** This machine's names, as of one reading. */
+interface Names {
+  /** The MagicDNS name, or null. */
+  tailnet: string | null;
+  lan: string[];
 }
 
+/** A reading older than this is taken again. */
+const HOST_TTL_MS = 60_000;
+
+/**
+ * This machine's names, kept between requests. The host gate and the
+ * browser-origin policy need them on every request and every websocket
+ * handshake, and `reviewUrl` is on every doc response, while finding the
+ * tailnet name means running a program that has taken 2.7s.
+ *
+ * So only the first reading, at startup, waits for that program. A later one
+ * runs beside the requests, which are answered from the last reading until it
+ * lands. A server that started before the tailscale daemon still picks up the
+ * name without a restart.
+ */
+export class HostNames {
+  private names: Names | undefined;
+  private readAt = 0;
+  private reading = false;
+
+  constructor(
+    private readonly from: {
+      tailnetNow: () => string | null;
+      tailnetLater: () => Promise<string | null>;
+      lan: () => string[];
+      now: () => number;
+    },
+  ) {}
+
+  current(): Names {
+    if (!this.names) {
+      this.names = { tailnet: this.from.tailnetNow(), lan: this.from.lan() };
+      this.readAt = this.from.now();
+    } else if (!this.reading && this.from.now() - this.readAt >= HOST_TTL_MS) {
+      void this.readAgain();
+    }
+    return this.names;
+  }
+
+  private async readAgain(): Promise<void> {
+    this.reading = true;
+    try {
+      const tailnet = await this.from.tailnetLater();
+      this.names = { tailnet, lan: this.from.lan() };
+    } catch {
+      // No answer is not "no name": keep the last reading.
+    } finally {
+      this.readAt = this.from.now();
+      this.reading = false;
+    }
+  }
+}
+
+const hostNames = new HostNames({
+  tailnetNow: () => tailscaleHost(),
+  tailnetLater: () => tailscaleHostLater(),
+  lan: lanHostnames,
+  now: Date.now,
+});
+
 export function publicBaseUrl(port: number): string {
-  return `http://${publicHost()}:${port}`;
+  const { tailnet, lan } = hostNames.current();
+  return `http://${tailnet ?? lan[0] ?? 'localhost'}:${port}`;
 }
 
 /**
@@ -150,38 +247,19 @@ export function normalizePublicBaseUrl(raw: string | null | undefined): string |
   return u.origin;
 }
 
-/**
- * Every hostname that resolves to THIS machine — loopback aside — cached the
- * same way and for the same reason as `publicHost()`: `tailscaleHost()` shells
- * out to `tailscale status --json`, and the host gate and the browser-origin
- * policy both need this on every request, including every websocket handshake.
- * Uncached it meant two or three subprocess spawns before any real work.
- *
- * Same 60s TTL, so a server that started before the tailscale daemon still
- * picks up the MagicDNS name without a restart.
- */
-let cachedLocalNames: string[] | undefined;
-let cachedTailnetName: string | null = null;
-let localNamesAt = 0;
+/** Every hostname that resolves to THIS machine, loopback aside. */
 export function localHostnames(): string[] {
-  const now = Date.now();
-  if (cachedLocalNames !== undefined && now - localNamesAt < HOST_TTL_MS) return cachedLocalNames;
-  const ts = tailscaleHost();
-  cachedTailnetName = ts;
-  cachedLocalNames = [...(ts ? [ts] : []), ...lanHostnames()];
-  localNamesAt = now;
-  return cachedLocalNames;
+  const { tailnet, lan } = hostNames.current();
+  return [...(tailnet ? [tailnet] : []), ...lan];
 }
 
 /**
- * This machine's MagicDNS name alone, or null — from the same cache as
- * `localHostnames()`, so asking costs no second `tailscale status`.
+ * This machine's MagicDNS name alone, or null.
  *
  * Separate because one caller needs the tailnet name and not the LAN names:
  * the tailnet widget door (middleware/widget-door.ts) is a door on the private
  * network Bryan's devices share, and a LAN IP is not that network.
  */
 export function tailnetHostname(): string | null {
-  localHostnames();
-  return cachedTailnetName;
+  return hostNames.current().tailnet;
 }
