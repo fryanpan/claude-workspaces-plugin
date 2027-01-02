@@ -218,6 +218,7 @@ describe('two answers to one request through the real server', () => {
 
     expect(await delivered(queueId, { text: RESULT })).toBe(true);
     await waitFor(() => said.includes(RESULT), { describe: 'the result said' });
+    await waitFor(() => answers(page).length === 2, { describe: 'the result on the page' });
     expect(answers(page).map((f) => f.spoken)).toEqual([FIRST, RESULT]);
     expect(answers(page)[1]).not.toHaveProperty('more');
     expect(said.filter((s) => s === FIRST || s === RESULT)).toEqual([FIRST, RESULT]);
@@ -239,6 +240,7 @@ describe('two answers to one request through the real server', () => {
     expect(await delivered(queueId, { text: 'It opens at dawn.' })).toBe(true);
     const next = await open();
     await waitFor(() => said.includes('It opens at dawn.'), { describe: 'both said' });
+    await waitFor(() => answers(next).length === 2, { describe: 'both on the page' });
     expect(answers(next).map((f) => f.spoken)).toEqual([
       'I’ll read the road notice.',
       'It opens at dawn.',

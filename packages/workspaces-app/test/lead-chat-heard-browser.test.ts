@@ -77,6 +77,15 @@ describe.skipIf(CHROME === null)('the heard line in a browser', () => {
     }
   }, 60_000);
 
+  it('says it listens while the lead works, whole, on a line of the same height', () => {
+    for (const r of runs) {
+      const at = `${r.place}@${r.width}`;
+      expect(r.working.lastVisible, at).toBe(true);
+      expect(r.working.line.height, at).toBe(r.idle.line.height);
+      expect(r.working.line.width, at).toBe(r.idle.line.width);
+    }
+  }, 60_000);
+
   it('measures the fade again when the chat narrows between words', () => {
     const narrowed = runs.find((r) => r.narrowed)?.narrowed;
     expect(narrowed?.before.fade).toBe('none');
