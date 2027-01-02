@@ -70,6 +70,46 @@ describe('one report per page load', () => {
   });
 });
 
+describe('content that came in the page’s own HTML', () => {
+  /** What the browser recorded of this page's load. */
+  const browserSaw = (firstPaint: number | null, responseEnd: number) => {
+    vi.spyOn(performance, 'now').mockReturnValue(4800);
+    vi.spyOn(performance, 'getEntriesByName').mockImplementation((name) =>
+      name === 'first-contentful-paint' && firstPaint !== null
+        ? [{ startTime: firstPaint } as PerformanceEntry]
+        : [],
+    );
+    vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) =>
+      type === 'navigation'
+        ? [{ type: 'navigate', responseStart: 600, responseEnd } as PerformanceNavigationTiming]
+        : [],
+    );
+  };
+  const report = () => {
+    startPageLoadReport({ page: 'home', workspaceId: null }).contentInHtml();
+    vi.advanceTimersByTime(20);
+    return calls[0]?.body;
+  };
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is timed at the first paint, not when this script ran', () => {
+    browserSaw(710.4, 686);
+    expect(report()).toMatchObject({ msToBoot: 4800, msToContent: 710 });
+  });
+
+  it('is timed at the end of the HTML when a paint came before the rest of it', () => {
+    browserSaw(620, 2960);
+    expect(report()).toMatchObject({ msToContent: 2960 });
+  });
+
+  it('is timed now where the browser kept no first paint', () => {
+    browserSaw(null, 686);
+    expect(report()).toMatchObject({ msToContent: 4800 });
+  });
+});
+
 describe('which page a document is', () => {
   it('a diff member is a diff, a set member a folder, the rest a doc', () => {
     expect(docPageType({ docType: 'diff', workspaceId: 'rev-1' })).toBe('diff');

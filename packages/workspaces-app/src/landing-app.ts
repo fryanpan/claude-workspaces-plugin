@@ -30,9 +30,9 @@ import { startPageLoadReport } from './page-load-report.ts';
 import { keepFollowingHere } from './presence/carried-follow.ts';
 import { wireStandaloneViewportHeal } from './standalone-viewport.ts';
 
-// The list is server-rendered, so it is on screen by the time this module
-// runs; the report's content stamp is the next frame. One report per load.
-startPageLoadReport({ page: 'home', workspaceId: null }).contentShown();
+// The list is server-rendered, so it is on screen before this module runs,
+// by seconds on a slow connection. One report per load.
+startPageLoadReport({ page: 'home', workspaceId: null }).contentInHtml();
 
 readyForMocks(document);
 wireStandaloneViewportHeal();
