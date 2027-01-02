@@ -70,6 +70,8 @@ export interface Line {
 export interface Reading {
   before: Shown | null;
   after: Shown | null;
+  /** What the page's script wrote after the script alone was edited. */
+  edited: string | null;
   /** From the file's write to the new words read in the frame. Reported only. */
   latencyMs: number;
   held: { words: string; comment: string | null; line: Line | null };
@@ -87,6 +89,9 @@ const page = (words: string, script = '') =>
 <script defer src="page.js"></script></head>
 <body><h1 id="title">${words}</h1><p id="script"></p>
 <div id="box"><div>Saltmarsh ferry times</div></div><div id="tall"></div>${script}</body></html>`;
+
+const SCRIPT = (says: string) =>
+  `document.getElementById('script').textContent = '${says}: ' + document.getElementById('title').textContent;`;
 
 const SHOWN = `(() => ({
   words: document.getElementById('title').textContent,
@@ -150,7 +155,7 @@ async function main(): Promise<void> {
   let visits = 0;
   const site = startStaticSite({
     '/': page('one'),
-    '/page.js': `document.getElementById('script').textContent = 'ran: ' + document.getElementById('title').textContent;`,
+    '/page.js': SCRIPT('ran'),
     '/restless.html': () => page(`visit ${++visits}`),
     '/own.html': page('own one', '<script>new EventSource("stream")</script>'),
   });
@@ -230,9 +235,19 @@ async function main(): Promise<void> {
     site.put('/', page('two'));
     await showing('two');
     const latencyMs = Math.round(performance.now() - t0);
-    const after = await once('the page back where it was', async () => {
+    let after: Shown | null = null;
+    await once('the page back where it was', async () => {
+      after = (await frame.eval(SHOWN)) as Shown | null;
+      const back = after?.scroll === before?.scroll && after?.box === 120;
+      return back && after?.script !== '' ? true : null;
+    });
+
+    step('edit the script alone');
+    await watched('/page.js');
+    site.put('/page.js', SCRIPT('edited'));
+    const edited = await once('the edited script running', async () => {
       const s = (await frame.eval(SHOWN)) as Shown | null;
-      return s && s.script !== '' && s.scroll === before?.scroll && s.box === 120 ? s : null;
+      return s?.script.startsWith('edited') ? s.script : null;
     });
 
     step('write half a comment');
@@ -283,7 +298,17 @@ async function main(): Promise<void> {
     const own = { words: await words(), sameDocument: (await frame.eval(SAME)) === true };
 
     cdp.close();
-    const reading: Reading = { before, after, latencyMs, held, taken, phone, restless, own };
+    const reading: Reading = {
+      before,
+      after,
+      edited,
+      latencyMs,
+      held,
+      taken,
+      phone,
+      restless,
+      own,
+    };
     // Last line of stdout: the server logs its own lines above it.
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {

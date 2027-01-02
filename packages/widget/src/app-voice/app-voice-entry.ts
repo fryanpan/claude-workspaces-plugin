@@ -70,6 +70,8 @@ function webPlayer(): AppVoicePlayer {
   };
 }
 
+const open = new Set<AppVoice>();
+
 async function openMic(onFrame: (pcm: Int16Array) => void): Promise<AppVoiceMic> {
   const got = await startPcmCapture({ onFrame });
   if (!got.ok) throw new Error(got.message);
@@ -82,18 +84,16 @@ async function openMic(onFrame: (pcm: Int16Array) => void): Promise<AppVoiceMic>
  * plays nothing, for a page that takes the `audio` events itself. `voice` is
  * the Soniox voice every line speaks in unless `speak` names another.
  */
-function connect(
+async function connect(
   opts: { seed?: AppVoiceSeed; play?: boolean; voice?: string } = {},
 ): Promise<AppVoice> {
   const seed = opts.seed ?? readSeed(document);
   if (!seed) {
-    return Promise.reject(
-      new Error(
-        'No app voice token on this page: it is given to the owner, on a page the board serves.',
-      ),
+    throw new Error(
+      'No app voice token on this page: it is given to the owner, on a page the board serves.',
     );
   }
-  return connectAppVoice(
+  const voice = await connectAppVoice(
     seed,
     {
       WebSocket: window.WebSocket,
@@ -103,6 +103,15 @@ function connect(
     },
     opts.voice ? { voice: opts.voice } : {},
   );
+  open.add(voice);
+  voice.on('close', () => void open.delete(voice));
+  return voice;
 }
 
-(window as unknown as { cwAppVoice: { connect: typeof connect } }).cwAppVoice = { connect };
+const page = window as unknown as {
+  cwAppVoice: { connect: typeof connect };
+  cwAppVoiceBusy: () => boolean;
+};
+page.cwAppVoice = { connect };
+// Read by `app-live.js`, which does not reload a page somebody is talking to.
+page.cwAppVoiceBusy = () => [...open].some((v) => v.busy);

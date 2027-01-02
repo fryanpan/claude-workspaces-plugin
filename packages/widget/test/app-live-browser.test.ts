@@ -50,6 +50,10 @@ describe.skipIf(CHROME === null)("an app's open page and its file", () => {
     });
   });
 
+  it('runs a script of its own that was edited while the page stayed the same', () => {
+    expect(reading.edited).toBe('edited: two');
+  });
+
   it('leaves a page under a half-typed comment alone, and says so beside the widget', () => {
     expect(reading.held).toEqual({
       words: 'two',

@@ -3,19 +3,29 @@
  * reader was given (`packages/server/src/app-page-live/page-watch.ts` sends it).
  *
  * `stamp` is the page itself. The server wrote the one it served into the
- * page, so the two compare directly. `files` is its scripts and stylesheets
- * together. Nobody can say which versions of those the browser got, so the
- * first digest heard is taken as this page's own.
+ * page, so the two compare directly. Nobody can say which versions of its
+ * scripts and stylesheets the browser got, so each one's first reading after
+ * this page loaded (`now`) is taken as this page's own. `files` holds the
+ * readings the server believes in, which come later: a file saved in between
+ * differs from its first reading.
  */
+
+type Versions = Record<string, string>;
 
 export interface PageFrame {
   stamp?: string;
-  files?: string;
+  now?: Versions;
+  files?: Versions;
 }
 
 /** Updates this page may take in a minute before it asks the reader instead. */
 export const RELOADS_MAX = 10;
 const MINUTE_MS = 60_000;
+
+function versions(v: unknown): Versions | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  return Object.fromEntries(Object.entries(v).filter((e) => typeof e[1] === 'string'));
+}
 
 /** The frame off the wire, or null for anything else. */
 export function readFrame(data: unknown): PageFrame | null {
@@ -23,9 +33,12 @@ export function readFrame(data: unknown): PageFrame | null {
   try {
     const d = JSON.parse(data) as PageFrame | null;
     if (typeof d !== 'object' || d === null) return null;
+    const now = versions(d.now);
+    const files = versions(d.files);
     return {
       ...(typeof d.stamp === 'string' ? { stamp: d.stamp } : {}),
-      ...(typeof d.files === 'string' ? { files: d.files } : {}),
+      ...(now ? { now } : {}),
+      ...(files ? { files } : {}),
     };
   } catch {
     return null;
@@ -43,15 +56,15 @@ export interface PageVersion {
  * answer to this server would otherwise never match, and reload for ever.
  */
 export function pageVersion(seen: string, told: string | undefined): PageVersion {
-  let own: string | undefined;
+  const own = new Map<string, string>();
   let asked = told;
   return {
     changed(f) {
-      own ??= f.files;
+      for (const [k, v] of Object.entries({ ...f.files, ...f.now })) if (!own.has(k)) own.set(k, v);
       // Heard once under another name, the page has moved on from it.
       if (f.stamp !== undefined && f.stamp !== asked) asked = undefined;
       const page = f.stamp !== undefined && f.stamp !== seen && f.stamp !== asked;
-      return page || (f.files !== undefined && f.files !== own);
+      return page || Object.entries(f.files ?? {}).some(([k, v]) => own.get(k) !== v);
     },
   };
 }

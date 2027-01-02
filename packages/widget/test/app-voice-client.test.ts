@@ -122,8 +122,10 @@ describe('the app voice client', () => {
     await Promise.resolve();
     expect(spy.played).toEqual([480]);
     expect(done).toBeUndefined();
+    expect(voice.busy).toBe(true);
     spy.finish();
     await expect.poll(() => done).toEqual({ stopped: false });
+    expect(voice.busy).toBe(false);
   });
 
   it('speaks in the voice it connected with unless a line names another', async () => {
@@ -141,7 +143,9 @@ describe('the app voice client', () => {
     const { voice, sock } = await open();
     const heard: string[] = [];
     voice.on('turn-end', (t) => heard.push(t));
+    expect(voice.busy).toBe(false);
     await voice.listen({ mic: false });
+    expect(voice.busy).toBe(true);
     expect(sock.lastSent()).toEqual({ type: 'listen' });
     sock.frame({ type: 'turn-end', text: 'I think so.' });
     expect(heard).toEqual(['I think so.']);
@@ -149,6 +153,8 @@ describe('the app voice client', () => {
     const asked = sock.lastSent();
     sock.frame({ type: 'said', id: asked.id, status: 204 });
     expect(await said).toBe(204);
+    voice.unlisten();
+    expect(voice.busy).toBe(false);
   });
 
   it('opens again after a drop with the newest token, and listens again', async () => {

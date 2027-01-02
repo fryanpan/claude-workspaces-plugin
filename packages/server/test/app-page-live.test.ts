@@ -34,7 +34,8 @@ const page = (words: string) =>
 interface PageFrame {
   event: string;
   stamp?: string;
-  files?: string;
+  now?: Record<string, string>;
+  files?: Record<string, string>;
 }
 
 /** Open a page's change stream and keep what it says until `close`. */
@@ -165,12 +166,18 @@ describe("an attached app's open page and its file", () => {
 
   it('is told when a stylesheet of its own changes, and asks for no script outside the app', async () => {
     const { seen, stream } = await openPage('styled.html', local());
-    const first = await waitFor(() => stream.frames.find((f) => f.files), {
-      describe: "the page's files",
-    });
+    const first = await waitFor(
+      () => stream.frames.find((f) => f.stamp && Object.keys(f.files ?? {}).length > 0),
+      {
+        describe: "the page's files",
+      },
+    );
     site.put('/site.css', 'h1{color:#630}');
     const next = await waitFor(
-      () => stream.frames.find((f) => f.files && f.files !== first.files),
+      () =>
+        stream.frames.find((f) =>
+          Object.entries(f.files ?? {}).some(([k, v]) => v !== first.files?.[k]),
+        ),
       { describe: "the files' new version" },
     );
     stream.close();

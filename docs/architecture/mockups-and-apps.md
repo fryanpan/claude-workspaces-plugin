@@ -322,8 +322,8 @@ server half and `packages/widget/src/app-live/` the page half, built as
 
 - **The stream** is the page's own address with `cw-watch=1`, so it passes the
   same gate, board scope and `upstreamUrl` check as the page, and the dev
-  server never sees the parameter. It carries `app.page` frames holding two
-  digests, goes to pages and never to an agent, and is closed while the tab is
+  server never sees the parameter. It carries `app.page` frames holding
+  digests only, goes to pages and never to an agent, and is closed while the tab is
   hidden.
 - **One loop per page**, however many readers, stopped when the last one
   leaves. At most 48 pages, 12 of one app; 1.5s and 1 MB per request; the next
@@ -338,7 +338,10 @@ server half and `packages/widget/src/app-live/` the page half, built as
 - **Files:** the first six scripts and stylesheets the page's own tags name
   under the app's prefix count as part of it. Data files, images, modules that
   a module imports and stylesheets that a stylesheet imports do not, nor does
-  a page framed inside another page of the app or embedded in a doc.
+  a page framed inside another page of the app or embedded in a doc. The page
+  takes the first reading of each as what it got, so a file saved between its
+  own load and that reading, under a second, is not noticed. A file whose dev
+  server names no cache rule goes out `no-cache`, so a reload fetches it again.
 - **A page with its own connection is left alone.** When it opens a websocket
   or an event stream under the app's prefix, as Vite's client does, the bridge
   notes it (`own-link.ts`) and `app-live.js` stops listening. What the
@@ -348,7 +351,7 @@ server half and `packages/widget/src/app-live/` the page half, built as
   because a browser runs a module once per document. What the page's script
   held in memory is lost.
 - **A reader in the middle of something is asked.** With a comment being
-  placed or written, an edit open, a field they changed, or a page that objects
+  placed or written, an edit open, the app's own voice in use, a field they changed, or a page that objects
   to being left, or after ten reloads in a minute, the page shows one line at
   the top left, "This page changed.", with a Reload button.
 

@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startAppLive } from '../src/app-live/app-live.ts';
 import { leave, takeKept } from '../src/app-live/kept-place.ts';
 import { OWN_LINK_EVENT, hasOwnLink, noteOwnLink } from '../src/app-live/own-link.ts';
-import { RELOADS_MAX, pageVersion, readFrame } from '../src/app-live/page-version.ts';
+import {
+  type PageFrame,
+  RELOADS_MAX,
+  pageVersion,
+  readFrame,
+} from '../src/app-live/page-version.ts';
 
 const WATCH = '/workspaces/w-1/apps/d-1/?cw-watch=1';
 const LINE = '[data-cw-page-changed]';
@@ -26,7 +31,7 @@ class Stream {
   close(): void {
     this.closed = true;
   }
-  say(frame: { stamp?: string; files?: string }): void {
+  say(frame: PageFrame): void {
     this.hear?.(new MessageEvent('app.page', { data: JSON.stringify(frame) }));
   }
 }
@@ -83,10 +88,17 @@ describe('a page that hears a version', () => {
 
   it('takes the first files it hears of as its own', () => {
     const s = start();
-    s.say({ stamp: 's1', files: 'f1' });
-    s.say({ stamp: 's1' });
+    s.say({ now: { js: 'f1' }, files: {} });
+    s.say({ stamp: 's1', now: { js: 'f1' }, files: { js: 'f1', gone: '' } });
     expect(left).toEqual([]);
-    s.say({ stamp: 's1', files: 'f2' });
+    s.say({ stamp: 's1', now: { js: 'f1', gone: 'g1' }, files: { js: 'f1', gone: 'g1' } });
+    expect(left).toEqual([null]);
+  });
+
+  it('reloads for a script saved before the server believed in any version of it', () => {
+    const s = start();
+    s.say({ now: { js: 'f1' }, files: {} });
+    s.say({ stamp: 's1', now: { js: 'f2' }, files: { js: 'f2' } });
     expect(left).toEqual([null]);
   });
 
@@ -145,6 +157,12 @@ describe('a reader in the middle of something', () => {
     const widget = document.createElement('claude-feedback-widget');
     widget.attachShadow({ mode: 'open' }).innerHTML = '<div class="composer"></div>';
     document.body.append(widget);
+    asks(s);
+  });
+
+  it('is asked while the app is talking with them', () => {
+    const s = start();
+    vi.stubGlobal('cwAppVoiceBusy', () => true);
     asks(s);
   });
 
@@ -230,7 +248,10 @@ describe('the version', () => {
   });
 
   it('is read only from a frame of the right shape', () => {
-    expect(readFrame('{"stamp":"a","files":3}')).toEqual({ stamp: 'a' });
+    expect(readFrame('{"stamp":"a","files":3,"now":{"x":"1","y":2}}')).toEqual({
+      stamp: 'a',
+      now: { x: '1' },
+    });
     for (const bad of ['null', '7', '{', undefined]) expect(readFrame(bad)).toBeNull();
   });
 });

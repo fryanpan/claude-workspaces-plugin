@@ -20,9 +20,9 @@
  *     of it.
  *
  * Besides the page, the scripts and stylesheets its own tags name under the
- * app's prefix are followed, up to `PAGE_FILES_MAX`. They are sent as one
- * digest, `files`, since a reader was not told which version of each it got:
- * a page takes the first digest it hears as its own.
+ * app's prefix are followed, up to `PAGE_FILES_MAX`. A reader was not told
+ * which version of each it got, so the first frame carries the first reading
+ * of each, before it is believed, and the page takes those as its own.
  *
  * What was learned about a page is kept while its stream is closed for a
  * moment, because a reload closes and opens it, and the version is sent to a
@@ -45,8 +45,11 @@ export interface AppPageFrame {
   event: typeof APP_PAGE_EVENT;
   /** The page's version, absent while none is known or it never settles. */
   stamp?: string;
-  /** Its scripts' and stylesheets' versions together, once all are known. */
-  files?: string;
+  /** The newest reading of each script and stylesheet, believed or not, which
+   *  a page that has just opened takes as what it got. */
+  now: Record<string, string>;
+  /** The version of each that is believed in. */
+  files: Record<string, string>;
 }
 
 export interface WatchedPage {
@@ -103,24 +106,26 @@ const waitFor = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener('abort', done);
   });
 
-/** The files' versions as one string, or undefined while one is not known. */
-function digest(files: Map<string, AppFile>): string | undefined {
-  const parts: string[] = [];
-  for (const [url, f] of files) {
-    const { stamp } = f;
-    const gone = stamp.restless || (stamp.value === null && f.misses >= MISSING_AFTER);
-    if (!gone && !stamp.settled) return undefined;
-    parts.push(`${url} ${stamp.value ?? ''}`);
-  }
-  return createHash('sha1').update(parts.join('\n')).digest('hex').slice(0, 16);
-}
+/** A file's name to a page: nothing of the dev server's address. */
+const nameOf = (url: string): string => createHash('sha1').update(url).digest('hex').slice(0, 12);
 
+/** What the page and its files are on, as far as it is known. */
 function frameOf(e: Entry): AppPageFrame {
-  const files = digest(e.files);
+  const now: Record<string, string> = {};
+  const files: Record<string, string> = {};
+  for (const [url, { stamp, misses }] of e.files) {
+    if (stamp.restless) continue;
+    const name = nameOf(url);
+    if (stamp.last !== null) now[name] = stamp.last;
+    if (stamp.settled) files[name] = stamp.value as string;
+    // Not there: one that turns up later is a change.
+    else if (stamp.last === null && misses >= MISSING_AFTER) files[name] = '';
+  }
   return {
     event: APP_PAGE_EVENT,
     ...(e.html.stamp.settled && e.html.stamp.value ? { stamp: e.html.stamp.value } : {}),
-    ...(files === undefined ? {} : { files }),
+    now,
+    files,
   };
 }
 
@@ -156,8 +161,8 @@ export function createPageWatches(deps: PageWatchDeps): PageWatches {
 
   const tell = (e: Entry, again: boolean): void => {
     const frame = frameOf(e);
-    if (frame.stamp === undefined && frame.files === undefined) return;
-    const said = `${frame.stamp ?? ''} ${frame.files ?? ''}`;
+    if (frame.stamp === undefined && Object.keys(frame.now).length === 0) return;
+    const said = JSON.stringify([frame.stamp, Object.keys(frame.now), frame.files]);
     if (said === e.told && !again) return;
     e.told = said;
     deps.send(e.page.channel, frame);

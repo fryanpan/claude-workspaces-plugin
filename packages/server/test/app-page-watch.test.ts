@@ -228,7 +228,7 @@ describe('a page that differs every time', () => {
 });
 
 describe('the files a page names', () => {
-  it('are told as one digest, once each is known, and a missing one is left out', async () => {
+  it('are told at the first look, again once believed, and a missing one as absent', async () => {
     const files: Record<string, string | undefined> = { '/a.css': 'a{}', '/gone.js': undefined };
     const html =
       '<link rel="stylesheet" href="a.css"><script src="gone.js"></script><script src="/else.js"></script>';
@@ -239,14 +239,35 @@ describe('the files a page names', () => {
     });
     b.watches.open(pageAt('c'));
     b.watches.sync('c', 1);
+    await waitFor(() => b.sent.length > 0, { describe: 'the first look' });
+    const [name, seen] = Object.entries(b.sent[0]?.now ?? {})[0] as [string, string];
+    expect(b.sent[0]?.files).toEqual({});
     await b.ticks(3);
     const first = b.sent.at(-1);
-    expect(first?.files).toBeString();
+    expect(Object.values(first?.files ?? {}).sort()).toEqual(['', seen]);
     files['/a.css'] = 'a{color:red}';
     await b.ticks(1);
-    expect(b.sent.at(-1)?.files).not.toBe(first?.files);
+    expect(b.sent.at(-1)?.files[name]).not.toBe(seen);
     expect(b.sent.at(-1)?.stamp).toBe(first?.stamp as string);
     expect(b.asked).not.toContain('GET /else.js');
+    b.watches.dispose();
+  });
+
+  it('saved between the first look and the first believed version differ from that look', async () => {
+    let text = 'one()';
+    const b = bench((_m, path) =>
+      path === '/'
+        ? new Response('<script src="a.js"></script>', { headers: HTML })
+        : new Response(text),
+    );
+    b.watches.open(pageAt('c'));
+    b.watches.sync('c', 1);
+    await waitFor(() => b.sent.length > 0, { describe: 'the first look' });
+    const [name, seen] = Object.entries(b.sent[0]?.now ?? {})[0] as [string, string];
+    text = 'two()';
+    await b.ticks(5);
+    expect(b.sent.at(-1)?.files[name]).toBeString();
+    expect(b.sent.at(-1)?.files[name]).not.toBe(seen);
     b.watches.dispose();
   });
 });

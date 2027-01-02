@@ -1,7 +1,7 @@
 /**
  * Whether the reader has something on the page a reload would take: a comment
- * being placed or written, an edit or a voice note in progress, a field of the
- * app's they changed, or a page whose own script objects to being left.
+ * being placed or written, an edit or a voice note in progress, the app's own
+ * voice (`app-voice-entry.ts`), a field of the app's they changed, or a page whose own script objects to being left.
  */
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLElement;
@@ -77,6 +77,8 @@ export function watchReader(window: Window & typeof globalThis): () => boolean {
       if (!el.isConnected) changed.delete(el);
       else if (holds(el) !== before.get(el)) return true;
     }
+    const talking = (window as { cwAppVoiceBusy?: unknown }).cwAppVoiceBusy;
+    if (typeof talking === 'function' && talking()) return true;
     const widget = document.querySelector<HTMLElement & { feedbackMode?: boolean }>(WIDGET);
     if (widget?.feedbackMode || widget?.shadowRoot?.querySelector(WIDGET_BUSY)) return true;
     return pageObjects(window);
