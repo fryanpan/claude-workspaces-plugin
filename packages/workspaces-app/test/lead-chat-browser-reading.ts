@@ -33,6 +33,7 @@ export interface SurfaceRun {
    *  panel still open; Close then closed it and stopped listening. */
   pausedOpen: boolean;
   resumedOpen: boolean;
+  listeningInBar: boolean;
   listeningAfterClose: boolean;
 }
 
