@@ -124,7 +124,7 @@ describe('a share visitor’s /grouped leaks no hostname and no other board', ()
   });
 
   it('CONTROL: the owner’s /grouped carries an absolute reviewUrl with a host', async () => {
-    // The host is whatever `publicHost()` resolves on the machine running
+    // The host is whatever `publicBaseUrl()` resolves on the machine running
     // this — a tailnet name in prod. The assertion is the SHAPE, because the
     // name is the very thing that must not be written down anywhere.
     const raw = await local(`/workspaces/${WS}/attachments/${reviewId}/grouped`).then((r) =>

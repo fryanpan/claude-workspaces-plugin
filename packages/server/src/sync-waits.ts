@@ -49,6 +49,7 @@ export type WaitLabel =
   | 'security (keychain)'
   | 'security (send keys)'
   | 'tailscale status'
+  | 'network names'
   | 'bound file check'
   | 'bound file read'
   | 'bound file write'
