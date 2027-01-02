@@ -33,7 +33,9 @@ import {
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { accessHarness } from '../../server/test/access-share.ts';
+import { buildWidget, frameSessions, frameSurface } from '../../widget/test/frame-driver-kit.ts';
 import {
+  type AccountMenuReading,
   DEVICE,
   type DeviceReading,
   type MenuReading,
@@ -42,23 +44,6 @@ import {
   READ_MENU,
   SIGN_OUT,
 } from './account-menu-probes.ts';
-
-export interface AccountMenuReading {
-  menus: MenuReading[];
-  failed: { said: string; path: string; copies: number };
-  unsent: { asked: string; afterCancel: { path: string; drafts: number } };
-  switched: {
-    before: DeviceReading;
-    after: DeviceReading;
-    returnTo: string;
-    /** The other tab: what it says at once, and whether the doc is gone. */
-    otherTab: { said: string; showsDoc: boolean };
-    /** Both tabs once Bob is signed in. */
-    thenSignedInAs: string[];
-  };
-  refused: { heading: string; returnTo: string };
-  errors: string[];
-}
 
 const SHARE_AUD = 'aud-account-menu';
 const OWNER_AUD = 'aud-account-menu-owner';
@@ -111,11 +96,16 @@ async function main(): Promise<void> {
     );
     if (built.status !== 0) throw new Error(`bundle build failed:\n${built.stderr}`);
 
+    // Without it a mock's host page has no script to give the frame its address.
+    const widgetDist = join(dir, 'widget');
+    await buildWidget(widgetDist);
+
     const access = await accessHarness(ALICE);
     handle = createServer({
       port: 0,
       dataDir: join(dir, 'data'),
       markdownAppDistDir: appDist,
+      widgetDistDir: widgetDist,
       requireSignInToWrite: false,
       ...access.serverOptions,
       cfAccess: { ...access.serverOptions.cfAccess, audience: OWNER_AUD },
@@ -215,12 +205,20 @@ async function main(): Promise<void> {
       await t.send('Network.enable');
       await t.send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await t.send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_HELPERS });
-      t.on('Runtime.exceptionThrown', (p) => {
+      t.on('Runtime.exceptionThrown', (p, sessionId) => {
+        if (sessionId) return; // a mock's frame, not the page
         const d = (p as { exceptionDetails?: { exception?: { description?: string } } })
           .exceptionDetails;
         errors.push(d?.exception?.description?.split('\n')[0] ?? 'exception');
       });
     }
+    const inMock = frameSurface(tab, await frameSessions(tab), "document.title === 'Moorings'");
+    /** The mock's heading has a size, and its frame has drawn since. */
+    const MOCK_DRAWN = `new Promise((ok) => {
+      const h = document.querySelector('h1');
+      if (h?.textContent !== 'Moorings' || !h.getBoundingClientRect().height) return ok(null);
+      requestAnimationFrame(() => requestAnimationFrame(() => ok(true)));
+    })`;
     tab.on('Fetch.requestPaused', (p) => {
       const { requestId, request } = p as { requestId: string; request: { url: string } };
       const url = new URL(request.url);
@@ -310,6 +308,9 @@ async function main(): Promise<void> {
 
     const menus: MenuReading[] = [];
     const readMenu = async (page: string, s: (typeof SIZES)[number]) => {
+      // A tab behind another draws no frame to take.
+      await tab.send('Page.bringToFront');
+      if (page === 'mock') await until('the mock to draw', () => inMock.eval(MOCK_DRAWN));
       await until(`${page}: the opener`, async () => tab.evaluate(`!!${OPENER} || null`));
       const before = await settled();
       await openMenu(tab);
@@ -319,8 +320,6 @@ async function main(): Promise<void> {
       const moved = before.filter(([k, v]) => after.get(k) !== v).map(([k]) => k);
       menus.push({ page, width: s.width, moved, ...read });
       if (shots) {
-        // A tab behind another draws no frame to take.
-        await tab.send('Page.bringToFront');
         const shot = (await withTimeout(
           tab.send('Page.captureScreenshot', { format: 'png' }),
           15_000,

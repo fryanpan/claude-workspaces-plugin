@@ -24,6 +24,24 @@ export interface DeviceReading {
   sessionKeys: string[];
 }
 
+/** What the driver prints. */
+export interface AccountMenuReading {
+  menus: MenuReading[];
+  failed: { said: string; path: string; copies: number };
+  unsent: { asked: string; afterCancel: { path: string; drafts: number } };
+  switched: {
+    before: DeviceReading;
+    after: DeviceReading;
+    returnTo: string;
+    /** The other tab: what it says at once, and whether the doc is gone. */
+    otherTab: { said: string; showsDoc: boolean };
+    /** Both tabs once Bob is signed in. */
+    thenSignedInAs: string[];
+  };
+  refused: { heading: string; returnTo: string };
+  errors: string[];
+}
+
 /** In the page: find through open shadow roots, and say what is drawn. */
 export const PAGE_HELPERS = `(() => {
   const all = (sel, root = document) => [

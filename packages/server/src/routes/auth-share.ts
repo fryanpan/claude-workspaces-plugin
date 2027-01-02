@@ -58,7 +58,7 @@ import { answerAs, sent } from './route-contract.ts';
 import { sameOriginPath } from './same-origin-path.ts';
 import type * as Contract from './share-contract.ts';
 import { handleShareSwitch, provedOwner } from './share-switch.ts';
-import { handleSignOut } from './sign-out.ts';
+import { askedByOwnPage, handleSignOut } from './sign-out.ts';
 
 const ACCESS_MINT_HINT =
   'This server makes no Cloudflare Access application for a share. Publish the board with share_workspace on the share hostname (CW_SHARE_LINK_HOSTS) instead.';
@@ -569,8 +569,9 @@ export async function handleAuthShareRoutes(
        * gate both read this before painting one.
        */
       emailCodeSignIn,
-      // The address is the caller's own: the account menu says which one.
-      ...(rec ? { user: userForIdentity(rec), email: rec.email } : {}),
+      ...(rec ? { user: userForIdentity(rec) } : {}),
+      // For the account menu, so only a page of this server's own gets it.
+      ...(rec && askedByOwnPage(req, policyFor(req).requestOrigin) ? { email: rec.email } : {}),
     });
   }
 

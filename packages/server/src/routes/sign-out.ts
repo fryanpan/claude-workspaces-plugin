@@ -19,6 +19,7 @@ import {
 } from '../auth/session.ts';
 import { ACCESS_LOGOUT_PATH } from '../member-home.ts';
 import type { OriginPolicy } from '../middleware/browser-origin.ts';
+import { WRITE_VIA_HEADER } from '../mockup-frame.ts';
 import { readCookie } from '../share/link-session.ts';
 import { sameOriginPath } from './same-origin-path.ts';
 
@@ -61,6 +62,19 @@ function fromAnotherSite(req: Request, requestOrigin: string): boolean {
   if (origin !== null && origin !== requestOrigin) return true;
   const site = req.headers.get('sec-fetch-site');
   return site === 'cross-site' || site === 'same-site';
+}
+
+/**
+ * Is a page of this server's own asking, for itself? Not a mock's or an
+ * attached app's frame, whose calls the host page relays with a mark; not a
+ * widget on another page, which sends a bearer token; not another origin.
+ */
+export function askedByOwnPage(req: Request, requestOrigin: string): boolean {
+  return (
+    !req.headers.has(WRITE_VIA_HEADER) &&
+    !req.headers.has('authorization') &&
+    !fromAnotherSite(req, requestOrigin)
+  );
 }
 
 /** The page's own address, when it asks to come back to it. */
