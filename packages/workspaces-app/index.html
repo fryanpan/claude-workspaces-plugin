@@ -149,8 +149,8 @@
             ✎
             <span id="suggestions-count" class="badge">0</span>
           </button>
-          <!-- The doc's More menu: Archive this doc (doc/doc-archive.ts). Shown
-               by the mount only to a reader who can write. -->
+          <!-- The doc's More menu: the way to sign out, and Archive this doc
+               (doc/doc-more-menu.ts). Every reader has it. -->
           <button
             type="button"
             id="doc-more"
@@ -160,7 +160,6 @@
             aria-haspopup="menu"
             aria-expanded="false"
             aria-controls="more-menu"
-            hidden
           >
             ⋯
           </button>
@@ -186,7 +185,9 @@
         aria-label="More actions for this doc"
         aria-hidden="true"
       >
-        <button type="button" id="menu-archive" role="menuitem">Archive this doc</button>
+        <!-- Shown by the mount to a reader who can write (doc/doc-archive.ts). -->
+        <button type="button" id="menu-archive" role="menuitem" hidden>Archive this doc</button>
+        <cw-account inline></cw-account>
       </div>
       <!-- Dropdown listing all docs in the current set. Anchored under
            the topbar; only shown when the doc has a setId. The same data

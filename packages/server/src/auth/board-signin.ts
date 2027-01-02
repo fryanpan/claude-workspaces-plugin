@@ -145,6 +145,8 @@ export interface BoardSignIn {
   personOf(req: Request): Promise<SignedInPerson | null>;
   /** "Sign in again"'s destination for a session here, or null (below). */
   signInAgainPath?(req: Request, next: string): Promise<string | null>;
+  /** End this request's session; the `Set-Cookie` values that clear it. */
+  signOut?(req: Request): Promise<string[]>;
   /**
    * Close the user list once the tables are made. The migration starts at
    * construction and nothing awaits it until the first request, so closing
@@ -384,6 +386,17 @@ export function createBoardSignIn(opts: BoardSignInOptions): BoardSignIn {
     return `${SIGNIN_PAGE_PATH}?next=${encodeURIComponent(safeNext(next))}&again=1`;
   };
 
+  const signOut = async (req: Request): Promise<string[]> => {
+    const cookie = req.headers.get('cookie');
+    if (!cookie?.includes(SIGNIN_COOKIE_PREFIX) || proxiedToLocal(req)) return [];
+    const auth = await ready;
+    const res = await auth.api.signOut({ headers: new Headers({ cookie }), asResponse: true });
+    // The library logs a failed delete and answers success, so ask.
+    const left = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    if (!res.ok || left !== null) throw new Error('the session is still there');
+    return res.headers.getSetCookie();
+  };
+
   const close = async (): Promise<void> => {
     // A failed migration is not the closer's to report: `ready` still
     // rejects for every request that waits on it.
@@ -395,7 +408,17 @@ export function createBoardSignIn(opts: BoardSignInOptions): BoardSignIn {
   };
 
   const googleVia = broker === undefined ? 'client' : 'broker';
-  return { origin, host, localOnly, googleVia, handle, personOf, signInAgainPath, close };
+  return {
+    origin,
+    host,
+    localOnly,
+    googleVia,
+    handle,
+    personOf,
+    signInAgainPath,
+    signOut,
+    close,
+  };
 }
 
 function withJson(headers: Headers): Headers {

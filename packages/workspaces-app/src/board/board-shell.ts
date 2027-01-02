@@ -103,7 +103,7 @@ export const ACCESS_LOGOUT_PATH = '/cdn-cgi/access/logout';
 function signedInLine(root: HTMLElement): string {
   const email = root.dataset.signedInAs ?? '';
   if (root.dataset.visitor !== '1' || root.dataset.visitorHome !== '1' || email === '') return '';
-  return `<div class="board-signed-in"><span>Signed in as <b>${escapeHtml(email)}</b></span><a href="${ACCESS_LOGOUT_PATH}">Use a different account</a></div>`;
+  return `<div class="board-signed-in"><span>Signed in as <b>${escapeHtml(email)}</b></span><a href="${ACCESS_LOGOUT_PATH}" data-account-signout>Use a different account</a></div>`;
 }
 
 /** Static shell — built once; regions re-render into their containers. */

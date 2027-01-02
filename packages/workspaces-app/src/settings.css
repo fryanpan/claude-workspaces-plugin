@@ -84,6 +84,13 @@ body.settings-body {
   padding: 0 16px;
   border-bottom: 1px solid var(--border);
 }
+/* The account chip at the bar's end; its place is kept before it draws. */
+.settings-topbar cw-account {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+}
 .settings-topbar h1 {
   margin: 0;
   font-size: 15px;

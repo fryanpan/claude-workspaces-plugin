@@ -1,4 +1,5 @@
 import type { User } from '@claude-workspaces/core';
+import { startAccount } from './account/account-element.ts';
 import type { BootLocation, BootStorage, BootWindow } from './boot-env.ts';
 import { type DocBootConnect, startDocBoot } from './doc-cache-boot.ts';
 import type { EarlyDoc } from './doc-early-read.ts';
@@ -11,6 +12,7 @@ import {
 import { type DocStar, mountDocStar } from './doc-star.ts';
 import { el, showToast } from './doc/chrome-dom.ts';
 import { startDocLoadReport } from './doc/doc-load-report.ts';
+import { wireMoreMenu } from './doc/doc-more-menu.ts';
 import { wireDocSwitcher } from './doc/doc-switcher.ts';
 import { openThreadId } from './doc/open-thread.ts';
 import { paintProse } from './doc/prose-paint.ts';
@@ -80,6 +82,8 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
   installWriteGateNotice();
   wireKeyboardInset();
   wireDocSwitcher(document, window);
+  const unwireMore = wireMoreMenu(document);
+  startAccount();
   (env.registerWorker ?? (() => startOffline('doc')))();
   const asParam = new URL(location.href).searchParams.get('as');
   // The session, the first doc's meta and its local copy, all at once.
@@ -162,7 +166,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
     presence = await joinDocPagePresence(board, user, env);
     presence?.follower.refresh();
   };
-  return startRouter({
+  const stop = startRouter({
     user,
     // The answer is already in hand — every mount gets it as a value rather
     // than asking again. A mount that re-asks is editable while it waits.
@@ -221,6 +225,10 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
       });
     },
   });
+  return () => {
+    unwireMore();
+    stop();
+  };
 }
 
 /** The section heading on screen in a doc, for a voice message's context;

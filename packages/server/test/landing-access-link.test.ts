@@ -50,7 +50,7 @@ describe('the workspaces list links to the access page', () => {
   it('shows the owner the link, in the title row', async () => {
     const owner = signedInPerson(handle, dataDir, base, { email: OWNER_EMAIL });
     const html = await landing(owner.headers);
-    expect(html).toContain(`<header class="top"><h1>Workspaces</h1>${ACCESS_LINK}</header>`);
+    expect(html).toContain(`<header class="top"><h1>Workspaces</h1>${ACCESS_LINK}`);
   });
 
   it('does not show it to another signed-in person', async () => {

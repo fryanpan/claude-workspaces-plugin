@@ -88,6 +88,7 @@ export function buildSettingsView(): string {
         <header class="settings-topbar">
           <button type="button" class="settings-back" id="board-settings-back">${BACK}<span id="board-settings-back-label">Board</span></button>
           <h1 id="board-settings-title">Settings</h1>
+          <cw-account></cw-account>
         </header>
         <div class="settings-body-row">
           <nav class="settings-subnav" aria-label="Settings sections">

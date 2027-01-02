@@ -26,9 +26,22 @@
  *     never answers (`STORE_WAIT_MS`), which Chrome was seen to leave.
  */
 import * as Y from 'yjs';
-import { openOne, withinStoreWait } from './doc-cache-db.ts';
+import { withinStoreWait } from './doc-cache-db.ts';
+import {
+  PAGE_STORAGE,
+  SIGNED_OUT,
+  UPDATES_STORE as UPDATES,
+  type WhoStorage,
+  clearCopyDbs,
+  openDocsDb,
+  openUpdatesDb,
+  recordWho,
+  recordedWho,
+} from './doc-cache-dbs.ts';
 import { keptDocs } from './doc-early-read.ts';
 import type { DocMeta } from './mount-context.ts';
+
+export { CACHE_WHO_KEY, clearDocCache, recordedWho } from './doc-cache-dbs.ts';
 
 export interface CachedDoc {
   /** The identity the copy was written under (`cacheIdentity`). */
@@ -59,17 +72,6 @@ export interface DocCacheStore {
   clear(still?: () => boolean): Promise<void>;
 }
 
-const DB_NAME = 'cw-doc-cache';
-const STORE = 'docs';
-/**
- * The appended edits live in a database of their own, so adding them needed
- * no version upgrade of `cw-doc-cache`: a tab still open on the old bundle
- * holds that database open, and an upgrade would wait on it with no copy at
- * all for the new page. Keys are `[docId, pageId, n]`, so one range covers a
- * doc and each page drops only the edits it knows its full write holds.
- */
-const UPDATES_DB_NAME = 'cw-doc-cache-updates';
-const UPDATES = 'updates';
 /** A reader opens a few dozen docs; past this the oldest copies go. */
 export const MAX_CACHED_DOCS = 60;
 /** Boards are counted apart from docs: one can be 2 MB. */
@@ -99,12 +101,8 @@ export function openDocCacheStore(
   idb: IDBFactory | undefined = globalThis.indexedDB,
 ): DocCacheStore | null {
   if (!idb) return null;
-  const docs = openOne(idb, DB_NAME, STORE, (d) => {
-    d.createObjectStore(STORE).createIndex('savedAt', 'savedAt');
-  });
-  const updates = openOne(idb, UPDATES_DB_NAME, UPDATES, (d) => {
-    d.createObjectStore(UPDATES);
-  });
+  const docs = openDocsDb(idb);
+  const updates = openUpdatesDb(idb);
   const run = docs.run;
   /** Names this page's keys apart from another tab's on the same doc. */
   const pageId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -241,18 +239,10 @@ export function openDocCacheStore(
     },
     async clear(still = () => true) {
       known.clear();
-      if (still()) keptDocs.clear();
-      // Both now, so a late open runs each before what this page writes next.
-      await Promise.all([
-        run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
-        updates.run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
-      ]);
+      await clearCopyDbs(docs, updates, still);
     },
   };
 }
-
-/** Where the last identity a session confirmed is kept. */
-export const CACHE_WHO_KEY = 'cw.docCache.who';
 
 /**
  * Who a `/api/auth/session` body says this browser is, or null when there is
@@ -263,51 +253,6 @@ export function cacheIdentity(sessionBody: unknown): string | null {
   if (!sessionBody || typeof sessionBody !== 'object') return null;
   const b = sessionBody as { authenticated?: boolean; user?: { id?: unknown } };
   return b.authenticated === true && typeof b.user?.id === 'string' ? `user:${b.user.id}` : 'anon';
-}
-
-interface WhoStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
-
-/** The last identity recorded, or null when there is none to read. */
-export function recordedWho(storage: WhoStorage): string | null {
-  try {
-    return storage.getItem(CACHE_WHO_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function recordWho(storage: WhoStorage, who: string): void {
-  try {
-    storage.setItem(CACHE_WHO_KEY, who);
-  } catch {}
-}
-
-/** Read on each use: a browser that blocks storage throws on reaching it. */
-const PAGE_STORAGE: WhoStorage = {
-  getItem: (key) => localStorage.getItem(key),
-  setItem: (key, value) => localStorage.setItem(key, value),
-};
-
-/** Recorded at sign-out. No copy is written as it by a page that knows who is
- *  reading, and any identity a session names differs from it. */
-const SIGNED_OUT = 'signed-out';
-
-/**
- * Every copy in this browser, gone — for sign-out, from any page. Databases
- * that say nothing do not hold the sign-out: the record already names nobody,
- * so no page reads the copies left, and the next to know who is reading
- * clears them (`settleCacheIdentity`).
- */
-export async function clearDocCache(
-  store: DocCacheStore | null = openDocCacheStore(),
-  storage: WhoStorage = PAGE_STORAGE,
-): Promise<void> {
-  recordWho(storage, SIGNED_OUT);
-  const mine = recordedWho(storage);
-  if (store) await withinStoreWait(store.clear(() => recordedWho(storage) === mine));
 }
 
 /**
@@ -364,6 +309,8 @@ export interface PersistOptions {
    *  it does no copy is written: the next open would paint a part of the doc,
    *  or none of it, and ask for nothing more. Left out, it always does. */
   whole?: () => boolean;
+  /** Where the identity the copies belong to is recorded. */
+  storage?: WhoStorage;
   /** Page-hide and visibility events, so a closing tab writes its last edits. */
   page?: PageEvents;
   delayMs?: number;
@@ -398,11 +345,21 @@ export function persistDoc(o: PersistOptions): DocPersistence {
   /** Whether a full copy exists for appended edits to land on. */
   let written = o.seededFrom !== null;
   const whole = (): boolean => o.seededFrom !== null || (o.whole?.() ?? true);
+  /** Another tab may have signed out since, or in as somebody else: this
+   *  page's doc is then nobody's to keep here. */
+  const storage = o.storage ?? PAGE_STORAGE;
+  let named = false;
+  const mine = (): boolean => {
+    const now = recordedWho(storage);
+    if (now === who) named = true;
+    return now === null || now === who || (now !== SIGNED_OUT && !named);
+  };
+  mine();
 
   const write = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    if (confirmed === null || refused || !whole()) return;
+    if (confirmed === null || refused || !whole() || !mine()) return;
     written = true;
     void store.put(docId, {
       who,
@@ -427,7 +384,7 @@ export function persistDoc(o: PersistOptions): DocPersistence {
   // used to lose it on a slow device, where the write on page hide did not
   // land first. What the server sent is on the server, so it waits.
   const onUpdate = (update: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction): void => {
-    if (tr.local && confirmed !== null && !refused && whole()) {
+    if (tr.local && confirmed !== null && !refused && whole() && mine()) {
       if (!written) {
         write();
         return;

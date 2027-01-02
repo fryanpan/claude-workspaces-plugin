@@ -18,6 +18,7 @@ import type * as Y from 'yjs';
 import { api } from '../doc-path.ts';
 import { type CountedRequest, resumeHeld, sendCounted } from '../fresh-signin-client.ts';
 import type { MountScope } from '../mount-scope.ts';
+import { closeMoreMenu } from './doc-more-menu.ts';
 
 /** The close reason `doc-store-workspaces.ts` tears an archived doc down with. */
 export const ARCHIVED_CLOSE_REASON = 'doc archived';
@@ -35,12 +36,10 @@ export interface DocArchiveDeps {
 
 export function mountDocArchive(deps: DocArchiveDeps): void {
   const doc = deps.doc ?? document;
-  const more = doc.getElementById('doc-more');
-  const menu = doc.getElementById('more-menu');
   const item = doc.getElementById('menu-archive') as HTMLButtonElement | null;
   const bar = doc.getElementById('archived-bar');
   const undo = doc.getElementById('archived-undo');
-  if (!more || !menu || !item || !bar || !undo) return;
+  if (!item || !bar || !undo) return;
   // The board in the page's own path, which is the board the routes check.
   const base = api(`docs/${encodeURIComponent(deps.docId)}`);
   const title = (): string => {
@@ -48,7 +47,7 @@ export function mountDocArchive(deps: DocArchiveDeps): void {
     return m.title || (m.relPath ?? m.sourceUrl)?.split('/').pop() || deps.docId;
   };
   // A member of a review is archived with its review, never alone.
-  more.hidden = !deps.canWrite || Boolean(readDocMeta(deps.ydoc).setId);
+  item.hidden = !deps.canWrite || Boolean(readDocMeta(deps.ydoc).setId);
 
   let archived = false;
   const render = (): void => {
@@ -56,15 +55,6 @@ export function mountDocArchive(deps: DocArchiveDeps): void {
     bar.hidden = !archived;
     item.disabled = archived;
     item.textContent = archived ? 'Archived' : 'Archive this doc';
-  };
-  const setMenu = (open: boolean): void => {
-    if (open) {
-      const r = more.getBoundingClientRect();
-      menu.style.setProperty('--more-right', `${Math.max(8, window.innerWidth - r.right)}px`);
-    }
-    menu.classList.toggle('hidden', !open);
-    menu.setAttribute('aria-hidden', String(!open));
-    more.setAttribute('aria-expanded', String(open));
   };
 
   const unarchive = async (): Promise<void> => {
@@ -100,15 +90,8 @@ export function mountDocArchive(deps: DocArchiveDeps): void {
   });
   const freshDeps = { toast: (m: string) => deps.toast(m), doc };
 
-  deps.scope.listen(more, 'click', (e) => {
-    e.stopPropagation();
-    setMenu(menu.classList.contains('hidden'));
-  });
-  deps.scope.listen(doc, 'click', (e) => {
-    if (!menu.contains(e.target as Node)) setMenu(false);
-  });
   deps.scope.listen(item, 'click', () => {
-    setMenu(false);
+    closeMoreMenu(doc);
     const req = request();
     void sendCounted(req, freshDeps).then((res) => answered(res, req.name));
   });
@@ -137,7 +120,9 @@ export function mountDocArchive(deps: DocArchiveDeps): void {
   deps.scope.onCleanup(() => {
     archived = false;
     render();
-    setMenu(false);
+    // The next doc may be of a kind that is not archived from its own page.
+    item.hidden = true;
+    closeMoreMenu(doc);
   });
   render();
 

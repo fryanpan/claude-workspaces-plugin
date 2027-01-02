@@ -12,7 +12,7 @@ are [principles.md](principles.md). Read this page before non-trivial work.
 ```mermaid
 flowchart TB
   subgraph browser[Browser]
-    app["workspaces-app<br/>8 bundles: doc · board · settings · signin · landing · reviews · whiteboard · sentry"]
+    app["workspaces-app<br/>9 bundles: doc · board · settings · signin · landing · reviews · whiteboard · account · sentry"]
     wid["widget<br/>injectable web component"]
   end
   plug["plugin<br/>skills · hooks · bundled mcp"]
@@ -99,6 +99,7 @@ vitest's `node` project runs their tests.
 - `mdx-component-source.ts` is what a component in an `.mdx` doc reads and writes its own tag through: it finds the block's shared text by place, writes into it, keeps this page's undo, and holds remounts while a person edits. `mdx-component-follow.ts` and `mdx-edited-views.ts` carry an open edit over to the block that replaces the tag's when the doc's file changes ([client-and-core.md](client-and-core.md)).
 - `new-tab-click.ts` is the one guard behind every in-app place: a plain click moves the page in place, while Cmd/Ctrl, Shift and middle clicks open a new tab or window. A real link gets that from the browser. A row or button that cannot be a link carries `data-href`, and one capture listener on the document opens that address.
 - `rich-text/` is the doc's editor over part of a component tag's source, with no Yjs of its own. It takes its extensions from `prose-extensions.ts`, the one list `editor.ts` also uses, with the rules for typed `**` and `_` in `mark-input-rules.ts`, and its select-all rule from `select-all-inside.ts`, shared with the composer ([client-and-core.md](client-and-core.md)). `composer-markdown.ts` is how the comment box writes and reads a comment's text.
+- `account/` is the way out on every page: `<cw-account>` (the chip, or the rows in a doc's More menu) over the board's own menu (`board/me-menu.ts`), what a sign-out clears from the device, and what other tabs do. `account-page.ts` is its entry (`account.js`) for a page whose own script does not carry it. `doc-cache-dbs.ts` is the part of the doc copies it clears, apart from `doc-cache.ts` so those pages load no Yjs ([security.md](security.md)).
 - `presence-page.ts` is the entry a share visitor's mock or app host page loads instead of the lead chat (`presence.js`): it joins the board's presence for that doc, so the visitor is seen and can follow ([app-state.md](app-state.md)).
 - Module placement: [client-and-core.md](client-and-core.md).
 

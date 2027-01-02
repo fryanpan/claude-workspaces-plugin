@@ -128,6 +128,32 @@ describe('persistDoc', () => {
     expect(store.map.has('d1')).toBe(false);
   });
 
+  it.each([
+    ['signed out', 'signed-out'],
+    ['signed in as somebody else', 'user:bob'],
+  ])('keeps nothing once another tab has %s', async (_what, now) => {
+    const store = memoryStore();
+    const names = new Map([[CACHE_WHO_KEY, 'user:alice']]);
+    const storage = {
+      getItem: (k: string) => names.get(k) ?? null,
+      setItem: (k: string, v: string) => void names.set(k, v),
+    };
+    const server = new Y.Doc();
+    server.getText('t').insert(0, 'saltmarsh');
+    const ydoc = new Y.Doc();
+    const who = 'user:alice';
+    const p = persistDoc({ ydoc, docId: 'd1', who, meta: META, store, seededFrom: null, storage });
+    p.acceptServerState(Y.encodeStateVector(server));
+    await vi.runAllTimersAsync();
+    expect(store.map.has('d1')).toBe(true);
+    store.map.clear();
+    storage.setItem(CACHE_WHO_KEY, now);
+    ydoc.getText('t').insert(0, 'typed in the tab left open');
+    ydoc.destroy();
+    await vi.runAllTimersAsync();
+    expect(store.map.has('d1')).toBe(false);
+  });
+
   it('after a sync, an edit lands in the copy with the confirmed vector', async () => {
     const store = memoryStore();
     const server = new Y.Doc();

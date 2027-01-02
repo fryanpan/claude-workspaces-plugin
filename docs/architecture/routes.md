@@ -35,7 +35,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/api/agents/:agentId/watches` | GET, POST | `routes/agent-identity.ts` | loopback-only | Also served to a board agent token (`at2`) for its own agent id, cut to its one board (`middleware/board-agent-door.ts`). |
 | `/api/attachments` | GET, POST, PUT, DELETE | `routes/wrong-prefix.ts` | trusted-local |  |
 | `/api/attachments/*` | GET, POST, PUT, DELETE | `routes/wrong-prefix.ts` | trusted-local |  |
-| `/api/auth/logout` | POST | `routes/auth-share.ts` | trusted-local |  |
+| `/api/auth/logout` | POST | `routes/auth-share.ts` | share-scope | Ends only the caller’s own session on this device (`routes/sign-out.ts`). |
 | `/api/auth/profile` | POST | `routes/auth-share.ts` | share-scope | A share member may only name their own lead agent, one attached to a board their membership admits; any other field is refused whole (`routes/person-profile.ts`). |
 | `/api/auth/reauth` | GET | `routes/auth-share.ts` | trusted-local |  |
 | `/api/auth/session` | GET | `routes/auth-share.ts` | share-scope |  |

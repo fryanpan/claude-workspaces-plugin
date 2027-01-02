@@ -454,6 +454,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         leadChatHref: assetHref(assets, 'lead-chat.js'),
         styleHrefs: ['styles.css', 'tokens.css'].map((n) => assetHref(assets, n)),
         presenceHref: assetHref(assets, 'presence.js'),
+        accountHref: assetHref(assets, 'account.js'),
         frame,
         ticketKind: mayMintAppVoice ? 'voice' : 'read',
         widgetDist,

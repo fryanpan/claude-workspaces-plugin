@@ -15,7 +15,7 @@ export const PAGE_HELPERS = `(() => {
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
   const name = (e) => e.id || e.className || e.tagName.toLowerCase();
   // The bar on show: a settings page can lie over the board's own.
-  const bar = () => [...document.querySelectorAll('[data-top-bar]')].filter(drawn).at(-1) ?? null;
+  const bar = () => [...document.querySelectorAll('[data-top-bar], header.top, .settings-topbar')].filter(drawn).at(-1) ?? null;
   const MENUS = '#board-me-menu, #more-menu, cw-account';
   const inBar = () => [...(bar()?.querySelectorAll('*') ?? [])].filter((e) => drawn(e) && !(e.parentElement ?? e).closest(MENUS));
   window.__am = { find, box, name, bar, inBar };

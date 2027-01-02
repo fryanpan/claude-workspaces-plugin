@@ -149,6 +149,12 @@ export interface SignInDoor {
     next: string,
     access: CfAccessVerifier | null,
   ): Promise<string | null>;
+  /**
+   * End the session this request's cookie names, whatever proved the person:
+   * in `both` a stamp can prove somebody who also holds a session. Answers
+   * the `Set-Cookie` values that clear it, and throws if it is still there.
+   */
+  endSession(req: Request): Promise<string[]>;
 }
 
 const unverified: CfAccessResult = { ok: false, status: 401, error: 'signin_unverified' };
@@ -216,8 +222,23 @@ export function createSignInDoor(opts: SignInDoorOptions): SignInDoor {
     return signIn.signInAgainPath(req, next);
   };
 
+  const endSession = async (req: Request): Promise<string[]> => {
+    if (!active || !signIn?.signOut) return [];
+    if (normalizeHost(req.headers.get('host')) !== signIn.host) return [];
+    return signIn.signOut(req);
+  };
+
   const localHost = active && signIn?.localOnly ? signIn.host : null;
-  return { mode, localHost, effectiveMode, verifier, claim, redirectFor, signInAgainPath };
+  return {
+    mode,
+    localHost,
+    effectiveMode,
+    verifier,
+    claim,
+    redirectFor,
+    signInAgainPath,
+    endSession,
+  };
 }
 
 function redirect(status: number, location: string): Response {

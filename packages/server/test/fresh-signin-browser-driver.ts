@@ -336,7 +336,7 @@ async function main(): Promise<void> {
       const loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: `${site}${pagePath}` });
       await withTimeout(loaded, 30_000, 'the doc page to load');
-      await poll('the More button', `!document.getElementById('doc-more')?.hidden`);
+      await poll('the Archive item', `document.getElementById('menu-archive')?.hidden === false`);
     };
     const shot = async (name: string) => {
       if (!shots) return;

@@ -155,6 +155,8 @@ export function chainValues<A extends { Bindings: HonoGateEnv }>(
     browserProvedNobody,
     provenIdentityFor,
     accessIdentityFor: attribution.accessIdentityFor,
+    accessEmail: gate.accessEmail,
+    hasList: !gate.visitor || gate.visitorHome !== null,
     ownerProven: () => ownerProven(),
     anyoneProven: () => provenIdentityFor() !== null,
     mustSignIn: () => ctx.requireSignInToWrite && browserProvedNobody(),

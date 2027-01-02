@@ -415,11 +415,16 @@ body.board-body {
   border-radius: var(--radius);
   cursor: pointer;
 }
+.board-me-action:disabled {
+  color: var(--fg-muted);
+  cursor: default;
+}
 .board-me-action:hover {
   background: var(--bg-hover);
 }
 .board-me-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .board-me-rename-form {
@@ -3126,7 +3131,10 @@ html:has(.board-walk-cred-form) {
    token box keeps two lines' height empty or full, the list scrolls inside
    the room left, and Revoke is as wide as its "Confirm". */
 .voice-connect-slot {
-  grid-area: cluster;
+  display: flex;
+}
+/* The voice page's frame has no side padding of its own. */
+.voice-body .board-cluster {
   padding-right: 12px;
 }
 .voice-connect-open,

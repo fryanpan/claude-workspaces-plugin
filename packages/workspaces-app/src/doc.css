@@ -42,8 +42,7 @@
    on the board (board.css, PRESENCE STRIP). The toolbar's right edge is the
    window's less 14px (12px on a phone). The host is a slot in the row, after
    the format and preview buttons and before comments and More; on a phone Aa
-   moves after it. The slot widens by More's width and gap when More is
-   hidden, so its left edge never moves under the deck.
+   moves after it. More is always there, so the slot has one width.
    Empty, the slot takes no room (Bryan, 2026-11-15: "a weird gap in the
    icons on the top right"). Somebody arriving is news, so the controls LEFT
    of the slot move over once to make room; comments, More and the deck,
@@ -55,9 +54,6 @@
   order: 1;
   flex: none;
   width: 96px;
-}
-#doc-people:has(~ #doc-more[hidden]) {
-  width: 140px;
 }
 #toggle-threads,
 #doc-more {
@@ -83,9 +79,6 @@
      gives the rest back to the doc's title. */
   #doc-people {
     width: 72px;
-  }
-  #doc-people:has(~ #doc-more[hidden]) {
-    width: 116px;
   }
   #doc-people .board-presence-f {
     right: 128px;
@@ -507,16 +500,28 @@ body.has-set .doc-switcher-caret {
 .suggestions-menu button:hover {
   background: var(--bg-hover, rgba(0, 0, 0, 0.04));
 }
-/* The doc's More menu (doc/doc-archive.ts): the same card, anchored under
+/* The doc's More menu (doc/doc-more-menu.ts): the same card, anchored under
    the ⋯ button that opened it, with 44px rows for a finger. */
-#doc-more[hidden] {
-  display: none;
-}
 .more-menu {
   right: var(--more-right, 8px);
 }
 .more-menu button {
   min-height: 44px;
+}
+.more-menu button[hidden] {
+  display: none;
+}
+/* Who is signed in and the way out (account/account-element.ts). Its height
+   is reserved, so the menu does not grow when the session answers. */
+.more-menu cw-account {
+  display: block;
+  box-sizing: border-box;
+  width: min(252px, calc(100vw - 32px));
+  min-height: 120px;
+  padding: 8px 10px;
+}
+.more-menu button:not([hidden]) + cw-account {
+  border-top: 1px solid var(--border);
 }
 .more-menu button:disabled {
   color: var(--fg-muted);

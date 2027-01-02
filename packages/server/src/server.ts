@@ -2511,6 +2511,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     requireSignInToWrite,
     emailCodeSignIn,
     signInAgainPath,
+    endSignInSession: (req) => signInDoor.endSession(req),
     defaultBoardWorkspaceName: DEFAULT_BOARD_WORKSPACE_NAME,
     // The operator allowlist doubles as the audience a `share_link` with no
     // `allowDomains` admits. Same list, same source; see the field's doc.

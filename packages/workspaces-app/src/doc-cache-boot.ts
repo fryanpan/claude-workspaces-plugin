@@ -304,6 +304,7 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
         store,
         seededFrom: found.copy,
         whole: seed.serverStateIn,
+        storage: o.storage,
         ...(o.page ? { page: o.page } : {}),
       });
       const mine = persistence;
