@@ -580,18 +580,19 @@ export class FeedbackWidgetEl extends HTMLElement {
    *  the typed comment, so signing in and pressing Post again is all it takes.
    *  Discarding it on a refusal would lose the very thing the sign-in prompt
    *  is asking the person to come back and finish. */
-  async postNewThread(anchor: Anchor, text: string): Promise<boolean> {
-    return this.postTo('', { text, anchor });
+  async postNewThread(anchor: Anchor, text: string, landed?: () => void): Promise<boolean> {
+    return this.postTo('', { text, anchor }, landed);
   }
 
   /** POST to this doc's threads, or with `path` to one of them. */
-  private async postTo(path: string, body?: object): Promise<boolean> {
-    return (await authedPost(this, `${httpBase(this)}${this.docPath()}/threads${path}`, body)).ok;
+  private async postTo(path: string, body?: object, landed?: () => void): Promise<boolean> {
+    const url = `${httpBase(this)}${this.docPath()}/threads${path}`;
+    return (await authedPost(this, url, body, landed)).ok;
   }
 
   /** `false` when the server refused it — see `postNewThread`. */
-  async postReply(threadId: string, text: string): Promise<boolean> {
-    return this.postTo(`/${encodeURIComponent(threadId)}/comments`, { text });
+  async postReply(threadId: string, text: string, landed?: () => void): Promise<boolean> {
+    return this.postTo(`/${encodeURIComponent(threadId)}/comments`, { text }, landed);
   }
 
   /**

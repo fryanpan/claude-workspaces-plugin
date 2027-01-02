@@ -134,6 +134,8 @@ const threadReaderCuts: BunPlugin = {
  * - A client id changed because another client had it. Yjs has already changed
  *   it by the next statement; there is nothing for a host page to do.
  * - A handler removed that was not there. Removing it did nothing.
+ * - A type read before it is in a document: a mistake in the widget's own
+ *   code, which its tests run unbundled and so still show.
  *
  * Throws rather than ship if a line moves.
  */
@@ -141,6 +143,7 @@ const YJS_NOTICES = [
   /console\.error\('Yjs was already imported\.[^']*'\);/,
   /console\.error\('This document was already integrated as a sub-document\.[^']*'\);/,
   /console\.error\('\[yjs\] Tried to remove event handler[^\n]*'\);/,
+  /logging\.warn\('Invalid access: Add Yjs type[^']*'\);/,
   /logging\.print\([^;]*'Changed the client-id because[^']*'\);/,
 ];
 const yjsNotices: BunPlugin = {

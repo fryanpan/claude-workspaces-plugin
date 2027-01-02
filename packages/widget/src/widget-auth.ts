@@ -246,12 +246,12 @@ const unsent = new Map<string, string>();
 
 /**
  * Send until something answers: again after seven seconds of silence, or at
- * once when the network drops it. Three sends in all. An earlier send stays
- * up, and the first answer wins. The tunnel answering for a server it could
- * not reach (502 and up) is no answer; a refusal is one, and so is a 401,
- * which `authedPost` deals with.
+ * once when the network drops it. Three sends in all, then it rejects. An
+ * earlier send stays up, and the first answer wins. The tunnel answering for
+ * a server it could not reach (502 and up) is no answer; a refusal is one,
+ * and so is a 401, which `authedPost` deals with.
  */
-const untilAnswered = (go: () => Promise<Response>): Promise<Response> =>
+const untilAnswered = (go: () => Promise<Response>, landed?: () => void): Promise<Response> =>
   new Promise((done, fail) => {
     let n = 0;
     const next = (from: number): void => {
@@ -263,6 +263,7 @@ const untilAnswered = (go: () => Promise<Response>): Promise<Response> =>
         setTimeout(again, 7000);
         go().then((r) => {
           if (r.status > 501) return;
+          if (r.ok) landed?.();
           n = -1;
           done(r);
         }, again);
@@ -282,12 +283,14 @@ const untilAnswered = (go: () => Promise<Response>): Promise<Response> =>
  * exactly the attribution the 401 just refused.
  *
  * A new thread or a reply is sent `untilAnswered`; no other write is
- * de-duplicated by the server, so each of those goes once.
+ * de-duplicated by the server, so each of those goes once. `landed` hears
+ * that it is stored, even after this has given up on it.
  */
 export async function authedPost(
   el: FeedbackWidgetEl,
   url: string,
   body?: object,
+  landed?: () => void,
 ): Promise<Response> {
   const send = async (): Promise<Response> => {
     const said = { ...body, author: el.user };
@@ -304,7 +307,7 @@ export async function authedPost(
         },
         body: body && JSON.stringify({ ...said, requestId }),
       });
-    const res = await (comment ? untilAnswered(go) : go());
+    const res = await (comment ? untilAnswered(go, landed) : go());
     if (res.ok) unsent.delete(key);
     return res;
   };

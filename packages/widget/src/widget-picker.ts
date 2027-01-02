@@ -8,7 +8,6 @@ import {
   cardAnchor,
   cardTarget,
   drafts,
-  dropDraft,
   isPhoneFace,
   keepDraft,
   openComposer,
@@ -407,8 +406,8 @@ export function showComposer(
   // the page holds still while you type.
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(carried.length, carried.length);
-  ta.addEventListener('input', () => ta.readOnly || saveDraft(el, true, composer));
-  if (carried) saveDraft(el, true);
+  ta.addEventListener('input', () => saveDraft(el));
+  if (carried) saveDraft(el);
   // The one exception to holding still: an element the panel would sit on
   // top of cannot be "still on screen", so the page moves by the least that
   // clears it — and not at all if that would push its top off the screen.
@@ -421,49 +420,27 @@ export function showComposer(
       if (over > 0 && r.top - over > 8) scrollBy(0, over);
     })();
   }
-  // Cancel is NOT Done. It throws the draft away and hands you back the mode,
-  // so the next element is one tap away. Leaving the mode is the banner's
-  // Done, and it never sits beside Post; at phone width Cancel sits at the
-  // far end of the row from Post, for the same reason.
+  // Cancel is NOT Done. It throws the draft away and hands you back the mode.
+  // Leaving the mode is the banner's Done, which never sits beside Post; at
+  // phone width Cancel is at the far end of the row, for the same reason.
   composer.querySelector('.cancel')?.addEventListener('click', () => {
-    dropDraft(el);
+    ended = true;
     closeComposer(el, composer);
+    saveDraft(el);
   });
   const submit = composer.querySelector('.submit') as HTMLButtonElement;
   // Say it before the first attempt when the widget already knows.
   if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
-  // One post at a time. Enter is still live with the button disabled, and a
-  // key held down repeats, so both doors read the button. The field holds
-  // still too: words typed now would go with the card when the comment lands.
-  const post = async (): Promise<void> => {
-    const text = ta.value.trim();
-    if (submit.disabled || !text || !el.user) return;
-    composer.dataset.sent = '';
-    dropDraft(el);
-    // A silent await reads as a dead button — say the click landed.
-    ta.readOnly = submit.disabled = true;
-    submit.textContent = 'Posting…';
-    // A rejected fetch (server unreachable) is a failed post like any
-    // other — without the catch it would strand the button at "Posting…".
-    const posted = await el.postNewThread(anchor, text).catch(() => false);
+  // Landed, or cancelled: nothing that happens to a send after that counts.
+  let ended = false;
+  /** Commenting is a MODE: posting leaves you in it, for the next element. */
+  const landed = (): void => {
+    if (ended) return;
+    ended = true;
     const shown = composer.isConnected;
-    if (!posted) {
-      // Kept on failure, with the text still in it, and back on the page if
-      // the reader had gone on to another element.
-      composer.dataset.sent = 'no';
-      ta.readOnly = submit.disabled = false;
-      submit.textContent = 'Post';
-      if (!shown) el.shadow.appendChild(composer);
-      saveDraft(el, true, composer);
-      if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
-      else composerNote(composer, 'Not sent — post again.');
-      placeCards(el);
-      return;
-    }
     if (shown) closeComposer(el, composer);
     if (quick) {
-      // The panel goes back to its prompt with a tick, so the next element
-      // can be tapped without re-entering anything.
+      // Back to the prompt with a tick, for the next element.
       const tick = el.shadow.querySelector('.picker-banner .tick') as HTMLElement | null;
       if (tick) {
         tick.hidden = false;
@@ -472,18 +449,42 @@ export function showComposer(
         }, SAVED_MS);
       }
     } else if (shown) {
-      // The card you typed in BECOMES the saved comment, where it stood,
-      // with its line and a tick — "did that land" is asked about this card,
-      // so the answer is on it. It is only a moment: the pin carries the
-      // thread after that.
+      // The card you typed in BECOMES the saved comment, where it stood, for
+      // a moment; the pin carries the thread after that.
       composer.className = 'saved';
-      composer.innerHTML = `<div class="saved-on"><span class="tick">Saved</span>${head}</div><div class="saved-text">${escape(text)}</div>`;
+      composer.innerHTML = `<div class="saved-on"><span class="tick">Saved</span>${head}</div><div class="saved-text">${escape(ta.value.trim())}</div>`;
       el.shadow.appendChild(composer);
       setTimeout(() => composer.remove(), SAVED_MS);
     }
-    // Commenting is a MODE: posting leaves you in it, so several comments in
-    // a row cost one entry and one exit — the next click or tap on the page
-    // opens the next one.
+    // It had been given up on, and written down as not sent.
+    if (composer.dataset.sent) saveDraft(el);
+  };
+  // One post at a time. Enter is still live with the button disabled, and a
+  // key held down repeats, so both doors read the button. The field holds
+  // still too: words typed now would go with the card when the comment lands.
+  const post = async (): Promise<void> => {
+    const text = ta.value.trim();
+    if (submit.disabled || !text || !el.user) return;
+    composer.dataset.sent = '';
+    saveDraft(el);
+    // A silent await reads as a dead button — say the click landed.
+    ta.readOnly = submit.disabled = true;
+    submit.textContent = 'Posting…';
+    // Nobody answered: the words stay as they were sent, so posting again is
+    // the same comment, and a send that lands after all takes the card away.
+    const posted = await el.postNewThread(anchor, text, landed).catch(() => null);
+    if (posted) landed();
+    if (ended) return;
+    // Kept on failure, and back on the page if the reader had gone on.
+    composer.dataset.sent = 'no';
+    ta.readOnly = posted === null;
+    submit.disabled = false;
+    submit.textContent = 'Post';
+    if (!composer.isConnected) el.shadow.appendChild(composer);
+    saveDraft(el);
+    if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
+    else composerNote(composer, 'Not sent — post again.');
+    placeCards(el);
   };
   submit.addEventListener('click', () => void post());
   sendOnEnter(ta, () => void post());

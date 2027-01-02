@@ -37,7 +37,9 @@ The server stores one comment per doc, author, route, words and id, and answers 
 with the stored one (`thread-request-dedup.ts`: in memory, ten minutes, a
 thousand finished sends, lost on a restart). A refusal is not sent again. A
 composer that has been sent belongs to its element: a tap elsewhere opens an
-empty one, and a send that fails comes back as a card marked "Not sent".
+empty one, and a send that fails comes back as a card marked "Not sent". A
+card nobody answered keeps its words locked, so posting it again is the same
+comment; if an earlier send lands after all, the card goes.
 
 **A review item raised on a mockup is answerable on the mockup.** The ask used
 to live only on the ticket, so a reader opened the mock, looked at it, and

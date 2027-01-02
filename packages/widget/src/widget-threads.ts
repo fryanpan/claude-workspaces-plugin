@@ -372,8 +372,13 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // other. Without the catch it left an unhandled rejection and a popover
     // still holding the words with nothing said about them — the same shape
     // as a reply never sent. The note stands until the reply goes.
-    if (await el.postReply(t.id, text).catch(() => false)) return pop.remove();
-    ta.value = text;
+    // One that lands after that note still closes the popover. Words typed
+    // since are another reply: they stay in the box, whichever way this ends.
+    const landed = (): void => {
+      if (!ta.value || ta.value === text) pop.remove();
+    };
+    if (await el.postReply(t.id, text, landed).catch(() => false)) return landed();
+    ta.value = `${text}\n${ta.value}`.trim();
     // Closed or redrawn while it was on its way: the words come back with it.
     if (!pop.isConnected) el.shadow.appendChild(pop);
     const note = composerNote(pop, 'Not sent — tap Reply to retry.');

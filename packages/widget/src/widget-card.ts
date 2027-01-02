@@ -54,18 +54,18 @@ export interface CommentDraft {
   o: boolean;
 }
 
-/** Write a composer's draft as it is typed, or forget it when the field is
- *  empty. One on its way holds no draft, so a reload mid-post cannot bring the
- *  comment back to be posted twice; a post that fails writes it again. */
-export function saveDraft(el: FeedbackWidgetEl, open: boolean, c = openComposer(el)): void {
-  const a = c && cardAnchor.get(c);
-  const t = c?.querySelector('textarea')?.value;
-  if (a) writeDraft(draftKey('comment', el.opts.docId), t ? { t, a, o: open } : null);
-}
-
-/** Sent or cancelled: nothing comes back on the next load. */
-export function dropDraft(el: FeedbackWidgetEl): void {
-  writeDraft(draftKey('comment', el.opts.docId), null);
+/** Write down the words a reload would lose: the open composer's, or with
+ *  none there, those of a card that was not sent. One on its way holds no
+ *  draft, so a reload mid-post cannot bring the comment back to be posted
+ *  twice. Run again whenever a composer's words or state change. */
+export function saveDraft(el: FeedbackWidgetEl, o = true): void {
+  let d: CommentDraft | null = null;
+  for (const c of el.shadow.querySelectorAll<HTMLElement>('.composer:not([data-sent=""])')) {
+    const t = c.querySelector('textarea')?.value;
+    const a = cardAnchor.get(c);
+    if (t && a && (!d || !c.dataset.sent)) d = { t, a, o };
+  }
+  writeDraft(draftKey('comment', el.opts.docId), d);
 }
 
 /**
