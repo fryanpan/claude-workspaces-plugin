@@ -135,7 +135,7 @@ export interface WidgetOpts {
   authOffer?: boolean;
 }
 
-/** One speech bubble, three uses: the FAB icon, the feedback-mode cursor. */
+/** One speech bubble, two uses: the FAB icon and the picking cursor. */
 const BUBBLE_PATH =
   'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z';
 
@@ -178,8 +178,12 @@ export class FeedbackWidgetEl extends HTMLElement {
     user: null,
   };
   currentContext: AnchorContext = {};
+  /** A pick is armed: the next press on the page chooses an element. */
   feedbackMode = false;
   modeCleanup: (() => void) | null = null;
+  /** Composers off the page with words in them: put down by Escape, or on
+   *  their way. Each waits for its element to be picked again. */
+  kept: HTMLElement[] = [];
   hoverEl: HTMLElement | null = null;
   private overlay: HTMLDivElement | null = null;
   pinLayer: HTMLDivElement | null = null;
@@ -230,7 +234,7 @@ export class FeedbackWidgetEl extends HTMLElement {
     // shortcut (media players, slide decks, most dev servers) then cancels
     // every space typed into a comment. Stop key events that originate in the
     // widget's own editable controls at the shadow boundary. Scoped to those
-    // controls only: with feedback mode armed but nothing focused, the host
+    // controls only: with a pick armed but nothing focused, the host
     // keeps all its shortcuts. The widget's own Escape handler still runs —
     // it captures on window, upstream of this bubble-phase stop.
     const shieldKeys = (ev: Event) => {
@@ -280,6 +284,7 @@ export class FeedbackWidgetEl extends HTMLElement {
     this.renderShell();
     this.connect();
     this.startObserver();
+    window.addEventListener('keydown', this.onEscape, true);
     restoreDraft(this);
     if (this.opts.authOffer) void validateStoredAuth(this);
     void askIfSignInRequired(this);
@@ -399,8 +404,14 @@ export class FeedbackWidgetEl extends HTMLElement {
     }
   }
 
+  /** One Escape ends the comment, picking or writing. */
+  private onEscape = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape') exitFeedbackMode(this);
+  };
+
   disconnectedCallback(): void {
     onPage.delete(this);
+    window.removeEventListener('keydown', this.onEscape, true);
     try {
       exitFeedbackMode(this);
     } catch {}
@@ -512,8 +523,7 @@ export class FeedbackWidgetEl extends HTMLElement {
     style.textContent = widgetStyles + dockStyles;
     this.shadow.appendChild(style);
 
-    // Above the FAB: the way into the thread list, now that the FAB itself
-    // arms feedback mode instead of opening a panel.
+    // Above the FAB: the way into the thread list. The FAB itself arms a pick.
     const listBtn = document.createElement('button');
     listBtn.className = 'fab-list';
     listBtn.title = 'Comment threads';
@@ -625,17 +635,17 @@ export class FeedbackWidgetEl extends HTMLElement {
     const s = document.createElement('style');
     s.id = 'cfw-light-styles';
     s.setAttribute(IGNORE_ATTR, '');
-    // The cursor is the mode indicator (a speech bubble, tail on the pointer
+    // The cursor says a pick is armed (a speech bubble, tail on the pointer
     // tip). `!important` on every element so the host page's own cursor
     // styles — pointer on links, text on inputs — don't flicker it away.
     const bubbleCursor = `url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="${BUBBLE_PATH}" fill="%232e7dd7" stroke="white" stroke-width="1.5"/></svg>') 3 21`;
     // Written minified, a rule a line: the build minifies only the `styles*.ts`
     // sheets, and whitespace here would ship to every host page.
     //
-    // The last rule: in the mode, a mock's version chevrons are looked through.
+    // The last rule: while picking, a mock's version chevrons are looked through.
     // They rest in the bottom-left corner over whatever the page keeps there —
     // a left rail's last button — and a tap on them could not anchor a comment
-    // to it. Out of the mode they take taps again and step the rounds. The
+    // to it. Otherwise they take taps and step the rounds. The
     // buttons too, and important, so a host page's own button rule cannot
     // turn them back on.
     s.textContent =

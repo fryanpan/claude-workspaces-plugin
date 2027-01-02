@@ -57,7 +57,7 @@ export const widgetStyles = `
 }
 .fab:hover { transform: scale(1.06); }
 .fab-icon { display:block; line-height: 1; }
-/* Mode ON swaps the bubble to a close glyph — the same button ends the mode. */
+/* Picking swaps the bubble to a close glyph — the same button backs out. */
 .fab .fab-icon-close { display: none; font-size: 26px; }
 .fab.open .fab-icon-bubble { display: none; }
 .fab.open .fab-icon-close { display: block; }
@@ -82,10 +82,11 @@ export const widgetStyles = `
   justify-content: center;
 }
 .fab-list:hover { border-color: #2e7dd7; }
-/* The history folds away while comment mode is on — "I don't need to see the
-   comment history very often" (the owner, 2026-09-11). It is the node just
-   before the FAB, which wears .open while the mode is on. */
-.fab-list:has(+.open) { display: none; }
+/* The history folds away while a comment is being placed or written: "I don't
+   need to see the comment history very often" (the owner, 2026-09-11), and its
+   panel would open over the card. It is the node just before the FAB, which
+   wears .open while picking; the mic shares its class and stays. */
+.fab-list:has(+.open), .fab-list:has(+.fab ~ .composer) { display: none; }
 
 .panel {
   position: fixed;
@@ -169,10 +170,9 @@ export const widgetStyles = `
   overflow-y: auto;
   flex: 1;
 }
-/* The comment card — a margin card at its element's height (placed by
-   widget-card.ts, whose CARD_W is this width), and the saved comment it turns
-   into on post — green edge, a brief wash, a tick. */
-.composer, .saved {
+/* The comment card — a margin card at its element's height, placed by
+   widget-card.ts, whose CARD_W is this width. */
+.composer {
   position: fixed;
   z-index: 2147483647;
   width: 280px;
@@ -185,16 +185,9 @@ export const widgetStyles = `
   padding: 10px 12px;
   font-size: 13px;
 }
-.saved {
-  border-left-color: #1f7a3a;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
-}
-.saved-text { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.tick { float: right; margin-left: 6px; color: #1f7a3a; font-weight: 700; font-size: 11px; }
-.tick::before { content: "✓ "; }
 /* "on <b>Tomatoes</b>" — one line, the name in ink. The "on" is generated so
    the line's text is the anchor's own words. */
-.composer-snippet, .saved-on {
+.composer-snippet {
   font-size: 12px;
   color: #6e7781;
   margin-bottom: 6px;
@@ -202,8 +195,8 @@ export const widgetStyles = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.composer-snippet b, .saved-on b { color: #1b1f23; }
-.composer-snippet b::before, .saved-on b::before { content: "on "; font-weight: 400; color: #6e7781; }
+.composer-snippet b { color: #1b1f23; }
+.composer-snippet b::before { content: "on "; font-weight: 400; color: #6e7781; }
 /* The faint line from a card to the element it is about. */
 .leader { position: fixed; inset: 0; pointer-events: none; z-index: 2147483646; }
 .leader svg { width: 100%; height: 100%; }
@@ -335,11 +328,10 @@ export const widgetStyles = `
   padding: 3px 10px;
   flex: none;
 }
-/* The phone face — the banner and the composer are both a compact panel along
+/* The phone face — the cue and the composer are both a compact panel along
    the bottom, above the dock — not a sheet, not a scrim, so the page behind
    keeps its place. After .picker-banner and .composer so it wins at equal
-   specificity. The composer's panel replaces the prompt's while it is up, and
-   the floating buttons it would sit on fold away. Edge to edge of the SCREEN,
+   specificity. The floating buttons it would sit on fold away. Edge to edge of the SCREEN,
    like the dock, so it stays on a phone when the page is wider (--cw-edge). */
 .quick {
   top: auto;
@@ -358,7 +350,7 @@ export const widgetStyles = `
 }
 .picker-banner.quick > :first-child { flex: 1; }
 .picker-banner.quick .picker-cancel { color: #1b1f23; border-color: #d1d5da; }
-.picker-banner:has(~ .quick), .fab:has(~ .quick), .fab-list:has(~ .quick) { display: none; }
+.fab:has(~ .quick), .fab-list:has(~ .quick) { display: none; }
 /* One row, shaped like the doc page's composer — a small × for Cancel at the
    far end from Post, the field as a pill, Post as a round arrow. The words
    stay in the buttons for a screen reader; only the glyphs are drawn. */
@@ -382,6 +374,6 @@ export const widgetStyles = `
 }
 .quick .composer-err { grid-column: 1 / -1; }
 /* The outline on the element says what the panel is on. */
-.quick .composer-snippet { display: none; }
+.quick .composer-snippet, .quick .leader { display: none; }
 .actions textarea { grid-column: 1 / -1; }
 `;

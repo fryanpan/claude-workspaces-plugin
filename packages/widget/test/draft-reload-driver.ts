@@ -10,7 +10,7 @@
  * plain page on its own port that embeds the widget directly.
  *
  * On each the driver edits the paragraph's words and leaves them unsent,
- * opens comment mode, taps the heading and types a comment, then reloads and
+ * arms a comment, taps the heading and types a comment, then reloads and
  * reads what the page shows. Then the negative control on the app door: the
  * comment posted, a second one cancelled, the edits sent — reloaded after
  * each, nothing comes back.

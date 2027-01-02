@@ -1,5 +1,5 @@
 /**
- * On a mock's page, comment mode's ways out never sit under the lead chat's
+ * On a mock's page, the ways out of a comment never sit under the lead chat's
  * agent button, at 320, 430, 768 and 1180 wide, and at 430 a tap on each one
  * takes. `comment-close-browser-driver.ts` drives a real server and the real
  * bundles; these cases assert on its JSON.
@@ -37,7 +37,7 @@ const at = (width: number): WidthReading => {
 const overlaps = (a: Box, b: Box): boolean =>
   a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
-describe.skipIf(CHROME === null)("comment mode's ways out and the agent button", () => {
+describe.skipIf(CHROME === null)('the ways out of a comment and the agent button', () => {
   beforeAll(() => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
     expect(r.status, r.stderr).toBe(0);
@@ -61,7 +61,7 @@ describe.skipIf(CHROME === null)("comment mode's ways out and the agent button",
     });
   }
 
-  it('a tap on Cancel closes the comment and a tap on Done ends the mode, at 430', () => {
-    expect(at(430).exited).toEqual({ cancel: true, done: true });
+  it("a tap on the composer's Cancel, and on the prompt's, ends commenting, at 430", () => {
+    expect(at(430).exited).toEqual({ cancel: true, prompt: true });
   });
 });

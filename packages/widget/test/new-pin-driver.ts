@@ -3,7 +3,7 @@
  * A comment left through the widget on a mock the board serves, and the pin
  * it leaves on its element, in headless Chromium against a real board server.
  *
- * The reader opens the mock's board address, turns comment mode on, taps an
+ * The reader opens the mock's board address, presses the comment button, taps an
  * element, types and posts: a heading, a paragraph, a chart label the page's
  * script draws, and a cell of a grid. Then the agent writes the mock's next
  * round, which the page swaps in place without a reload, and the reader
@@ -29,7 +29,6 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import {
   Q,
-  SHADOW,
   type Surface,
   TAG,
   frameSessions,
@@ -161,7 +160,6 @@ async function comment(
     await new Promise((r) => setTimeout(r, 50));
     last = { posted: ok, ...((await s.eval(AFTER(find, text))) as Omit<After, 'posted'>) };
   }
-  await s.eval(`${SHADOW}?.querySelector('.picker-banner .picker-cancel')?.click()`);
   return last;
 }
 

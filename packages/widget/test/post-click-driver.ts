@@ -56,14 +56,14 @@ export interface PressReading {
   top: string | null;
   /** Comments posted so far, oldest first. */
   posts: Array<{ snippet: string | null; text: string }>;
-  /** Is feedback mode still armed? */
+  /** Is a pick armed? */
   mode: boolean;
 }
 
 export interface Reading {
   width: number;
   pierce: boolean;
-  /** The FAB armed the mode — the control for everything after it. */
+  /** Every press of the FAB armed a pick — the control for the rest. */
   armed: boolean;
   /** A press on the page still picks the element under it. */
   firstAnchor: string | null;
@@ -75,8 +75,8 @@ export interface Reading {
   /** Pressing Cancel, on a composer opened on a third label. */
   thirdAnchor: string | null;
   afterCancel: PressReading;
-  /** Pressing the banner's Done. */
-  afterDone: PressReading;
+  /** Pressing the cue's Cancel, with nothing picked. */
+  afterCue: PressReading;
 }
 
 /* ===== the page under the reviewer ===== */
@@ -231,14 +231,21 @@ async function drive(cdp: Cdp, dir: string, bundle: string, c: Case): Promise<Re
           return r.top > 140 && r.bottom < innerHeight - 320 && r.width > 8;
         })[${n}]`);
 
-  await press(await at(`${SHADOW}.querySelector('.fab')`), 'the FAB');
-  const armed = (await cdp.evaluate(`document.querySelector('${TAG}').feedbackMode`)) as boolean;
+  let armed = true;
+  const arm = async (): Promise<void> => {
+    await press(await at(`${SHADOW}.querySelector('.fab')`), 'the FAB');
+    armed &&= (await cdp.evaluate(`document.querySelector('${TAG}').feedbackMode`)) as boolean;
+  };
+  await arm();
 
-  // A press on the page picks the element under it, and a draft moves with
-  // you onto the next one.
+  // A press on the page picks the element under it, and arming again moves
+  // the draft onto the next one picked.
   await press(await label(0), 'the first label');
   const firstAnchor = await snippet();
   await cdp.send('Input.insertText', { text: 'this label' });
+  // The phone's panel stands where the FAB was, so there it is script's.
+  if (c.width > 1100) await arm();
+  else await cdp.evaluate(`${SHADOW}.querySelector('.fab').click()`);
   await press(await label(4), 'the second label');
   const carried = (await cdp.evaluate(
     `${SHADOW}.querySelector('.composer textarea')?.value ?? null`,
@@ -250,13 +257,15 @@ async function drive(cdp: Cdp, dir: string, bundle: string, c: Case): Promise<Re
   const afterPost = await reading();
 
   // Cancel, on a composer opened over a third label.
+  await arm();
   await press(await label(8), 'the third label');
   const thirdAnchor = await snippet();
   await press(await at(`${SHADOW}.querySelector('.composer .cancel')`), 'Cancel');
   const afterCancel = await reading();
 
-  await press(await at(`${SHADOW}.querySelector('.picker-cancel')`), "the banner's Done");
-  const afterDone = await reading();
+  await arm();
+  await press(await at(`${SHADOW}.querySelector('.picker-cancel')`), "the cue's Cancel");
+  const afterCue = await reading();
 
   return {
     width: c.width,
@@ -268,7 +277,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, c: Case): Promise<Re
     afterPost,
     thirdAnchor,
     afterCancel,
-    afterDone,
+    afterCue,
   };
 }
 

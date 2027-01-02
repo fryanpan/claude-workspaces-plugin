@@ -1,24 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { enterFeedbackMode, exitFeedbackMode } from '../src/widget-picker.ts';
+import { enterFeedbackMode } from '../src/widget-picker.ts';
 import type { FeedbackWidgetEl } from '../src/widget.ts';
 
 /**
- * COMMENT MODE — the four behaviours settled on round 3 of the mock.
+ * ONE COMMENT AT A TIME.
  *
- * 1. No "Done" above Post. While a draft is open the control beside Post is
- *    CANCEL, which throws the draft away and leaves you IN the mode. Leaving
- *    the mode is a separate control that never sits next to Post.
- * 2. The mode survives a post, at every width.
- * 3. Entering the mode opens NOTHING to type into, at either width: the field
- *    arrives, focused, on the tap that picks an element. Round 3 rested the
- *    tablet face in a composer about the whole page, and the owner's verdict
- *    (2026-09-11) was "a comment input appears before I've even selected
- *    anything. That's wrong."
+ * 1. The button arms one pick and opens nothing to type into: the field
+ *    arrives, focused, on the tap that picks an element.
+ * 2. The pick ends the arming. Only the composer is on screen.
+ * 3. A post that lands, Cancel, or one Escape ends everything, at every
+ *    width, and the page's taps are the page's again.
  * 4. Enter submits. Shift+Enter makes a newline.
  *
- * Each has its negative control beside it, because three of the four are
- * "X still holds afterwards" and an assertion of that shape passes on a
- * widget that can never leave the state at all.
+ * It replaced a mode that stayed on after each comment, which the owner found
+ * confusing. "Nothing is left" is an absence, so each such case also shows
+ * that the button still starts the next comment.
  *
  * Widths are set rather than assumed: happy-dom's default is 1024, which is
  * the PHONE face here, so a test that set nothing would exercise one of the
@@ -93,12 +89,30 @@ function tapPage(el: FeedbackWidgetEl, id = 'hello'): void {
   void el;
 }
 
+/** Nothing of a comment is left: not the cue, not the composer, not the
+ *  cursor, not the pressed button, and a tap on the page opens nothing. */
+function expectOver(el: FeedbackWidgetEl): void {
+  expect(el.feedbackMode).toBe(false);
+  expect(el.shadow.querySelector('.composer, .picker-banner, .leader')).toBeNull();
+  expect(document.body.classList.contains('cfw-feedback-mode')).toBe(false);
+  expect(el.shadow.querySelector('.fab')?.getAttribute('aria-pressed')).toBe('false');
+  expect(el.shadow.querySelector('.fab.open')).toBeNull();
+  expect(document.getElementById('hello')?.style.outline).toBe('');
+  tapPage(el, 'other');
+  expect(composer(el), 'the page has its taps back').toBeNull();
+}
+
+const escape = (): boolean =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-describe('comment mode', () => {
+describe('one comment at a time', () => {
   beforeEach(() => {
+    // Words a case leaves unsent would wait on their element in the next one.
+    sessionStorage.clear();
     document.body.innerHTML =
       '<main><button id="hello">Hello</button><button id="other">Goodbye</button></main>';
   });
@@ -107,40 +121,50 @@ describe('comment mode', () => {
     document.querySelectorAll('.cfw-overlay, #cfw-light-styles').forEach((el) => el.remove());
   });
 
-  describe('3. entering the mode gives you somewhere to type', () => {
+  describe('1 and 2. the button arms one pick', () => {
     for (const width of [TABLET, PHONE]) {
-      it(`at ${width}px, opens as a prompt and the field arrives focused on the tap`, async () => {
+      it(`at ${width}px, opens as a cue that the pick replaces with a focused field`, async () => {
         const { el } = await mount(width);
-        expect(composer(el), 'nothing is composing before the mode is entered').toBeNull();
+        expect(composer(el), 'nothing is composing before the button is pressed').toBeNull();
         enterFeedbackMode(el);
-        expect(composer(el), 'the mode must open no box before anything is picked').toBeNull();
+        expect(composer(el), 'no box opens before anything is picked').toBeNull();
         expect(el.shadow.querySelector('.picker-banner')).toBeTruthy();
+        expect(document.body.classList.contains('cfw-feedback-mode')).toBe(true);
         tapPage(el);
-        const ta = field(el);
-        expect(ta, 'the tap should open the field').toBeTruthy();
-        expect(el.shadow.activeElement).toBe(ta);
+        expect(el.shadow.activeElement, 'the tap should open the field').toBe(field(el));
+        expect(field(el)).toBeTruthy();
+        // The pick is over: the composer is the only thing left of it.
+        expect(el.feedbackMode).toBe(false);
+        expect(el.shadow.querySelector('.picker-banner')).toBeNull();
+        expect(document.body.classList.contains('cfw-feedback-mode')).toBe(false);
+        expect(el.shadow.querySelector('.fab')?.getAttribute('aria-pressed')).toBe('false');
       });
     }
 
-    it('tapping an element RE-ANCHORS the open draft rather than losing it', async () => {
-      // The composer the mode rests in is about the page; pointing at
-      // something moves the sentence you were already writing onto it. A
-      // draft thrown away by a tap is the one thing that would make the
-      // resting composer worse than no composer.
+    it("a second tap on the page is the page's own and leaves the composer alone", async () => {
       const { el } = await mount(TABLET);
       enterFeedbackMode(el);
       tapPage(el);
-      const ta = field(el) as HTMLTextAreaElement;
-      expect(el.shadow.querySelector('.composer-snippet')?.textContent).toContain('Hello');
-      ta.value = 'this is the bit I mean';
       tapPage(el, 'other');
+      expect(el.shadow.querySelectorAll('.composer')).toHaveLength(1);
+      expect(el.shadow.querySelector('.composer-snippet')?.textContent).toContain('Hello');
+    });
+
+    it('arming again while writing moves the words to the next element picked', async () => {
+      const { el } = await mount(TABLET);
+      enterFeedbackMode(el);
+      tapPage(el);
+      (field(el) as HTMLTextAreaElement).value = 'this is the bit I mean';
+      enterFeedbackMode(el);
+      tapPage(el, 'other');
+      expect(el.shadow.querySelectorAll('.composer')).toHaveLength(1);
       expect(field(el)?.value).toBe('this is the bit I mean');
       expect(el.shadow.querySelector('.composer-snippet')?.textContent).toContain('Goodbye');
     });
   });
 
-  describe('1. the control beside Post is Cancel, and Cancel keeps the mode', () => {
-    it('the composer offers Cancel and Post, and no way out of the mode', async () => {
+  describe('3. a comment that ends leaves nothing behind', () => {
+    it('the composer offers Cancel and Post, and nothing else', async () => {
       const { el } = await mount(TABLET);
       enterFeedbackMode(el);
       tapPage(el);
@@ -148,71 +172,92 @@ describe('comment mode', () => {
         composer(el)?.querySelectorAll('.composer-actions button') ?? [],
       ).map((b) => (b.textContent ?? '').trim());
       expect(actions).toEqual(['Cancel', 'Post']);
-      // Leaving the mode lives on the banner, never beside Post: adjacent,
-      // the two read as the same button and Done eats the comment.
-      expect(actions.some((t) => /done/i.test(t))).toBe(false);
-      expect(el.shadow.querySelector('.picker-banner .picker-cancel')?.textContent).toContain(
-        'Done',
-      );
     });
 
-    it('Cancel throws the draft away and leaves you IN the mode', async () => {
-      const { el } = await mount(TABLET);
-      enterFeedbackMode(el);
-      tapPage(el);
-      const ta = field(el) as HTMLTextAreaElement;
-      ta.value = 'the sign is hard to read from the sidewalk';
-      (composer(el)?.querySelector('.cancel') as HTMLButtonElement).click();
-      expect(el.feedbackMode, 'Cancel must NOT leave comment mode').toBe(true);
-      // The resting card goes away rather than reopening where it stood, over
-      // the page's top-right corner, which a finger must be able to reach.
-      expect(composer(el)).toBeNull();
-      // And the discarded sentence is gone: the next tap opens an empty field.
-      // A Cancel that carried the draft forward would be a no-op.
-      tapPage(el);
-      expect(field(el)?.value).toBe('');
-    });
-
-    it('CONTROL: the banner IS a way out, so the mode can be left at all', async () => {
-      // Without this, "Cancel left you in the mode" would pass on a widget
-      // with no exit — which is not the behaviour, it is a trap.
-      const { el } = await mount(TABLET);
-      enterFeedbackMode(el);
-      (el.shadow.querySelector('.picker-cancel') as HTMLButtonElement).click();
-      expect(el.feedbackMode).toBe(false);
-      expect(el.shadow.querySelector('.picker-banner')).toBeNull();
-    });
-  });
-
-  describe('2. the mode survives a post, at every width', () => {
     for (const width of [TABLET, PHONE]) {
-      it(`at ${width}px`, async () => {
+      it(`at ${width}px, a post that lands`, async () => {
         const { el, posts } = await mount(width);
         enterFeedbackMode(el);
         tapPage(el);
-        const ta = field(el) as HTMLTextAreaElement;
-        ta.value = 'the price is bigger than the lemon';
+        (field(el) as HTMLTextAreaElement).value = 'the price is bigger than the lemon';
         (composer(el)?.querySelector('.submit') as HTMLButtonElement).click();
         await settle();
         expect(posts.map((p) => p.text)).toEqual(['the price is bigger than the lemon']);
-        expect(el.feedbackMode, 'posting must not drop you out of the mode').toBe(true);
-        // "Still in the mode" is asserted through what the mode DOES, not
-        // through the flag alone: the banner is still up and the next tap
-        // still opens an empty field, at either width. Round 3 lost exactly
-        // this at tablet — the next element was untappable until the FAB had
-        // been pressed twice.
-        expect(el.shadow.querySelector('.picker-banner')).toBeTruthy();
-        expect(composer(el), 'a posted comment leaves no box open').toBeNull();
+        expectOver(el);
+        // And the button starts the next comment, empty.
+        enterFeedbackMode(el);
         tapPage(el, 'other');
-        expect(field(el), 'the next tap still opens a field').toBeTruthy();
         expect(field(el)?.value).toBe('');
-        exitFeedbackMode(el);
+      });
+
+      it(`at ${width}px, Cancel, which throws the words away`, async () => {
+        const { el, posts } = await mount(width);
+        enterFeedbackMode(el);
+        tapPage(el);
+        (field(el) as HTMLTextAreaElement).value = 'the sign is hard to read from the sidewalk';
+        (composer(el)?.querySelector('.cancel') as HTMLButtonElement).click();
+        expectOver(el);
+        enterFeedbackMode(el);
+        tapPage(el);
+        expect(field(el)?.value).toBe('');
+        expect(posts).toEqual([]);
+      });
+
+      it(`at ${width}px, one Escape, which keeps the words for that element`, async () => {
+        const { el } = await mount(width);
+        enterFeedbackMode(el);
+        tapPage(el);
+        (field(el) as HTMLTextAreaElement).value = 'the sign is hard to read';
+        escape();
+        expectOver(el);
+        enterFeedbackMode(el);
+        tapPage(el);
+        expect(field(el)?.value).toBe('the sign is hard to read');
       });
     }
 
+    it("before anything is picked: the cue's Cancel, Escape, and the button itself", async () => {
+      const { el } = await mount(TABLET);
+      enterFeedbackMode(el);
+      const cancel = el.shadow.querySelector('.picker-cancel') as HTMLButtonElement;
+      expect(cancel.textContent).toBe('Cancel');
+      cancel.click();
+      expectOver(el);
+      enterFeedbackMode(el);
+      escape();
+      expectOver(el);
+      const fab = el.shadow.querySelector('.fab') as HTMLButtonElement;
+      fab.click();
+      expect(el.feedbackMode).toBe(true);
+      fab.click();
+      expectOver(el);
+    });
+
+    it('while a send is out the page is free, and a failure brings the words back', async () => {
+      const { el } = await mount(TABLET);
+      let answer = (_r: Response): void => {};
+      (globalThis as unknown as { fetch: unknown }).fetch = (() =>
+        new Promise<Response>((r) => {
+          answer = r;
+        })) as unknown as typeof fetch;
+      enterFeedbackMode(el);
+      tapPage(el);
+      (field(el) as HTMLTextAreaElement).value = 'the price is bigger than the lemon';
+      (composer(el)?.querySelector('.submit') as HTMLButtonElement).click();
+      await settle();
+      expect(field(el)?.readOnly).toBe(true);
+      escape();
+      expectOver(el);
+      answer(new Response('{}', { status: 500 }));
+      await settle();
+      expect(el.shadow.querySelectorAll('.composer')).toHaveLength(1);
+      expect(field(el)?.value).toBe('the price is bigger than the lemon');
+      expect(composer(el)?.textContent).toContain('Not sent');
+    });
+
     it('CONTROL: a REFUSED post keeps the composer and the words', async () => {
-      // "Still in the mode" is only meaningful if the post actually happened
-      // and the widget can tell a refusal from an acceptance.
+      // "Everything ended" is only meaningful if the widget can tell a
+      // refusal from an acceptance.
       const { el } = await mount(TABLET);
       (globalThis as unknown as { fetch: unknown }).fetch = (async () =>
         new Response('{}', { status: 500 })) as unknown as typeof fetch;
@@ -224,7 +269,7 @@ describe('comment mode', () => {
       await settle();
       expect(field(el)?.value).toBe('the price is bigger than the lemon');
       expect(composer(el)?.textContent).toContain('Not sent');
-      expect(el.feedbackMode).toBe(true);
+      expect(composer(el)?.querySelector('.submit')?.textContent).toBe('Post');
     });
   });
 
@@ -329,30 +374,11 @@ describe('comment mode', () => {
       enter(field(el) as HTMLTextAreaElement, false);
       await settle();
       expect(posts).toHaveLength(2);
-      // The retry was accepted, so the refused draft is gone and the mode is
-      // back at rest — not still holding the words it could not send.
+      // The retry was accepted, so the refused draft is gone — not still holding the words it could not send.
       expect(composer(el), 'an accepted post closes the box it was typed in').toBeNull();
+      enterFeedbackMode(el);
       tapPage(el, 'other');
       expect(field(el)?.value).toBe('');
-    });
-
-    it('several comments in a row cost one entry into the mode', async () => {
-      const { el, posts } = await mount(TABLET);
-      enterFeedbackMode(el);
-      tapPage(el);
-      const first = field(el) as HTMLTextAreaElement;
-      first.value = 'one cup, one comment';
-      enter(first, false);
-      await settle();
-      tapPage(el, 'other');
-      const second = field(el) as HTMLTextAreaElement;
-      second.value = 'and the sign, separately';
-      enter(second, false);
-      await settle();
-      expect(posts.map((p) => p.text)).toEqual([
-        'one cup, one comment',
-        'and the sign, separately',
-      ]);
     });
 
     it('CONTROL: an IME Enter picks a candidate and posts nothing', async () => {

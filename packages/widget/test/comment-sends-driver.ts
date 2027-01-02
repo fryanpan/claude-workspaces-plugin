@@ -68,7 +68,7 @@ export interface Reading {
       failed: {
         /** The card holding the words that were not sent. */
         card: { on: string | null; note: string | null } | null;
-        /** The other element's field, still open. */
+        /** The other element's field, still open until Escape. */
         open: string | null;
         stored: Stored[];
         /** After Post was tapped on that card. */
@@ -78,7 +78,7 @@ export interface Reading {
   >;
 }
 
-/** The heading stands below the mode's banner, which would take its taps. */
+/** The heading stands below the picking cue, which would take its taps. */
 const mockPage = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Harborlight Ferries</title>
@@ -229,14 +229,20 @@ async function main(): Promise<void> {
             .sort();
         };
       };
-      const onLede = () =>
-        tapUntil(
+      const escape = () =>
+        frame.eval(`dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+      /** The reader leaves the comment that is posting and starts another. */
+      const onLede = async () => {
+        await escape();
+        await tapUntil(cdp, frame, Q('.fab'), Q('.picker-banner'), 'the comment button');
+        await tapUntil(
           cdp,
           frame,
           `document.getElementById('lede')`,
           `/solid/.test(document.getElementById('lede').style.outline) && ${FIELD}`,
           'the paragraph',
         );
+      };
       const field = async () => (await frame.eval(`${FIELD}?.value ?? null`)) as string | null;
       const typeOther = async () => {
         await cdp.send('Input.insertText', { text: OTHER });
@@ -274,12 +280,14 @@ async function main(): Promise<void> {
       await onLede();
       await typeOther();
       await from('fail');
+      const open = await field();
+      // The failed one waits for the comment being written to end.
+      await escape();
       const card = (await poll('the words back, marked', () =>
         frame.eval(
           `(() => { const c = ${CARD}; const note = c?.querySelector('.composer-err')?.textContent; return note ? { on: c.querySelector('.composer-snippet b')?.textContent ?? null, note } : null; })()`,
         ),
       ).catch(() => null)) as Reading['runs'][string]['failed']['card'];
-      const open = await field();
       const none = await stored();
       rule = 'pass';
       if (card) {

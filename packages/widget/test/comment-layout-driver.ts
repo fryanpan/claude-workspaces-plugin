@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * A reviewer commenting on a page in comment mode, driven with real input.
+ * A reviewer commenting on a page, one comment at a time, driven with real
+ * input.
  *
  * Spawned by `widget-comment-layout.test.ts`, which reads the JSON it prints.
  * Its own process for the reason `post-click-driver.ts` gives: one browser
@@ -31,7 +32,7 @@ import {
 import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 const TAG = 'claude-feedback-widget';
-/** A comment longer than a saved card shows. */
+/** A comment long enough to grow the phone's field. */
 const LONG =
   'the timetable is missing Sunday, and the Riverbend ferry leaves from the north pier on holidays, not the south one, which the page says twice and the map says once';
 const SHADOW = `document.querySelector('${TAG}').shadowRoot`;
@@ -41,18 +42,14 @@ export type Box = [number, number, number, number];
 
 /** One look at the page, taken after an input settled. */
 export interface Look {
+  /** A pick is armed. */
   mode: boolean;
   /** The open composer, or null. */
   card: Box | null;
+  /** How many composers are on the page. */
+  composers: number;
   snippet: string | null;
-  /** The saved card still showing its tick, or null. */
-  saved: { box: Box; text: string } | null;
-  /** Every saved card on screen. */
-  saves: Box[];
-  /** The last saved card's text: its height, its line height, and the
-   *  height its whole text would need. */
-  savedText: [number, number, number] | null;
-  /** The mode's own buttons that are painted: the FAB and the list. */
+  /** The widget's own buttons that are painted: the FAB and the list. */
   controls: Box[];
   /** The visual viewport: its top offset and height, then its left offset and width. */
   vv: [number, number, number, number];
@@ -60,8 +57,6 @@ export interface Look {
   lines: Array<[number, number, number, number]>;
   /** The banner when it is painted, else null. */
   banner: Box | null;
-  /** Is the banner's tick showing? */
-  tick: boolean;
   /** Is the FAB painted? */
   fab: boolean;
   /** What has focus inside the widget, e.g. "TEXTAREA", or "page". */
@@ -75,7 +70,7 @@ export interface Look {
   post: Box | null;
   /** The composer's Cancel, which is a glyph at phone width. */
   cancel: Box | null;
-  /** The thread list button, which steps aside in comment mode. */
+  /** The thread list button, which steps aside while commenting. */
   list: Box | null;
   /** The id of the element wearing the picker's outline, if any. */
   outlined: string | null;
@@ -96,8 +91,8 @@ export interface Reading {
 /** Elements a comment goes on: one that stops short of the right margin, one
  *  that reaches into it, one low enough that the phone's panel would sit on
  *  it, and one taller than the screen. `#title` is the page heading the phone
- *  banner used to cover, and `#acct` a link in the top-right corner, which a tap
- *  in the mode comments on rather than follows. `#fare`, on the phone only, is a link just above the
+ *  banner used to cover, and `#acct` a link in the top-right corner, which an
+ *  armed tap comments on rather than follows. `#fare`, on the phone only, is a link just above the
  *  banner, where the panel a tap opens will be standing when its click comes. */
 function pageHtml(bundle: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -166,9 +161,7 @@ const LOOK = `(() => {
     return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)];
   };
   const c = sr.querySelector('.composer');
-  const s = sr.querySelector('.saved');
   const b = sr.querySelector('.picker-banner');
-  const t = b && b.querySelector('.tick');
   const lines = [...sr.querySelectorAll('.leader polyline')].map((p) =>
     p.getAttribute('points').split(/[ ,]/).map((n) => Math.round(Number(n))));
   const ae = sr.activeElement;
@@ -179,27 +172,13 @@ const LOOK = `(() => {
   return {
     mode: host.feedbackMode,
     card: box(c),
+    composers: sr.querySelectorAll('.composer').length,
     // Null when it is not painted: the phone's panel has no "on" line.
     snippet: box(sr.querySelector('.composer-snippet')) && sr.querySelector('.composer-snippet').textContent,
-    saved: s ? { box: box(s), text: s.textContent } : null,
-    saves: [...sr.querySelectorAll('.saved')].map(box),
-    savedText: (() => {
-      const all = sr.querySelectorAll('.saved-text');
-      const t = all[all.length - 1];
-      if (!t) return null;
-      // One line's height, under the same styles: a sibling holding one word.
-      const one = t.cloneNode();
-      one.textContent = 'x';
-      t.after(one);
-      const line = one.getBoundingClientRect().height;
-      one.remove();
-      return [t.getBoundingClientRect().height, line, t.scrollHeight];
-    })(),
     controls: [...sr.querySelectorAll('.fab, .fab-list')].map(box).filter(Boolean),
     vv: [visualViewport.offsetTop, visualViewport.height, visualViewport.offsetLeft, visualViewport.width].map(Math.round),
     lines,
     banner: box(b),
-    tick: !!t && !t.hidden,
     fab: !!box(sr.querySelector('.fab')),
     focus: document.activeElement === host ? (ae ? ae.tagName : 'host') : 'page',
     draft: sr.querySelector('.composer textarea')?.value ?? null,
@@ -289,7 +268,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
   };
   /** Esc from script: after a CDP Escape, headless Chromium stops acking the
    *  next touch (the page itself stays responsive), so the key is dispatched
-   *  where the mode listens for it. */
+   *  where the widget listens for it. */
   const escape = async (): Promise<void> => {
     await cdp.evaluate(`dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
     await settle();
@@ -299,20 +278,41 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     looks[name] = (await cdp.evaluate(LOOK)) as Look;
   };
   const fab = `${SHADOW}.querySelector('.fab')`;
-  const done = `${SHADOW}.querySelector('.picker-cancel')`;
+  const cue = `${SHADOW}.querySelector('.picker-cancel')`;
+  const cancel = `${SHADOW}.querySelector('.composer .cancel')`;
   const el = (id: string) => `document.getElementById('${id}')`;
+
+  /** The list folds away while the pointer rests on the FAB. */
+  const offButtons = async (): Promise<void> => {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 200, y: 300 });
+    await settle();
+  };
+  /** One comment: press the button, then the element. */
+  const pick = async (id: string): Promise<void> => {
+    await tap(fab);
+    await tap(el(id));
+  };
+  const toLow = async (): Promise<void> => {
+    await cdp.evaluate(`scrollTo(0, document.getElementById('low').offsetTop - ${height} + 55)`);
+    await settle();
+  };
+  const toTop = async (): Promise<void> => {
+    await cdp.evaluate('scrollTo(0, 0)');
+    await settle();
+  };
 
   await look('idle');
   await tap(fab);
   await look('entered');
   if (width > 1100) {
-    // The account link in the corner: tapped in the mode it is commented on,
-    // not followed.
+    // The account link in the corner: commented on, not followed.
     await tap(el('acct'));
     await look('onAcct');
+    await tap(fab);
     await click(el('acct'));
     await look('clickedAcct');
-    await tap(`${SHADOW}.querySelector('.composer .cancel')`);
+    await tap(cancel);
+    await tap(fab);
     await hover(el('narrow'));
     await look('hovered');
     await tap(el('narrow'));
@@ -320,22 +320,16 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     await look('onNarrow');
     await enter();
     await look('posted');
-    await tap(el('wide'));
+    await pick('wide');
     await look('onWide');
-    // A second post while the first one's saved card still shows.
-    await type(LONG);
-    await enter();
-    await look('posted2');
-    // A finger on a saved card, while another element's field has focus.
-    await tap(el('narrow'));
-    await look('reopenedNarrow');
-    await tap(`${SHADOW}.querySelector('.saved')`);
-    await look('savedTapped');
+    await tap(cancel);
+    await look('cancelled');
     // Zoomed in and scrolled down and right inside the zoom: the visual
     // viewport is half the height and starts partway down the layout
     // viewport, as when an iPad's keyboard pushes the page up, and partway in.
     // The wheel lands whole, in CSS px. At scale 2 the view can move 590 in,
     // so a deltaX of 600 clamped there and showed the window's right edge.
+    await pick('narrow');
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
     await until('the zoom', async () => (await cdp.evaluate('visualViewport.scale')) === 2);
     await cdp.send('Input.dispatchMouseEvent', {
@@ -348,10 +342,9 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     await until('the wheel', async () => (await cdp.evaluate('visualViewport.offsetLeft')) !== 0);
     await look('zoomed');
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
-    await cdp.evaluate('scrollTo(0, 0)');
-    await settle();
+    await toTop();
     // An iPad turned to portrait mid-comment, and back.
-    await tap(el('wide'));
+    await pick('wide');
     await type('Riverbend stop');
     await turn(820, 1180);
     // Typing goes on where it left off, not at the start of the draft.
@@ -359,103 +352,84 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     await look('portrait');
     await turn(width, height);
     await look('landscape');
-    // A low element, whose card level with it would reach the FAB and list button.
-    await cdp.evaluate(`scrollTo(0, document.getElementById('low').offsetTop - ${height} + 55)`);
-    await settle();
-    await tap(el('low'));
+    // A low element, whose card level with it would reach the FAB. The words
+    // being written come along.
+    await toLow();
+    await pick('low');
     await look('onLowDesk');
+    // Esc and the FAB's X each close over a typed draft; picking the element
+    // again brings it back.
+    await escape();
+    await look('escaped');
+    await tap(fab);
+    await look('reentered');
+    await tap(el('low'));
+    await look('reopened');
+    await tap(fab);
+    await tap(fab);
+    await offButtons();
+    await look('closedX');
+    await pick('low');
+    await look('reopenedX');
+    // Esc while that draft is posting. A post that fails comes back as its
+    // card, marked; one that lands leaves nothing to post twice.
+    await cdp.evaluate('window.__hold = true');
+    await enter();
+    await escape();
+    await look('leftPosting');
+    await cdp.evaluate('window.__release(false)');
+    await settle();
+    await look('afterFailed');
+    await tap(`${SHADOW}.querySelector('.composer .submit')`);
+    await escape();
+    await cdp.evaluate('window.__release(true)');
+    await settle();
+    await pick('low');
+    await look('afterPending');
+    // Words kept on two elements, then from one to the other: each card shows
+    // its own, and the words it leaves wait on theirs.
+    await toTop();
+    await pick('narrow');
+    await type('Ferry note');
+    await escape();
+    await pick('wide');
+    await type('Timetable note');
+    await escape();
+    await pick('narrow');
+    await pick('wide');
+    await look('switched');
+    await pick('narrow');
+    await look('switchedBack');
+    await escape();
+    // An element taller than the screen, whose card has nowhere clear to go.
+    await cdp.evaluate(`scrollTo(0, document.getElementById('tall').offsetTop - 100)`);
+    await settle();
+    await pick('tall');
+    await look('onTall');
   } else {
     await tap(el('narrow'));
     await type('ferry times are wrong');
     await look('onNarrow');
     await enter();
     await look('posted');
-    await tap(el('low'));
+    await pick('low');
     await look('onLow');
     // Enough words that the field grows to its four lines.
     await type(LONG);
     await look('grown');
-    // Cancel throws it away and hands back the prompt, whose Done ends the mode.
-    await tap(`${SHADOW}.querySelector('.composer .cancel')`);
+    await tap(cancel);
     await look('cancelled');
     // A link where the panel its tap opens stands by the time its click comes.
-    await cdp.evaluate('scrollTo(0, 0)');
-    await settle();
-    await tap(el('fare'));
+    await toTop();
+    await pick('fare');
     await look('onFare');
-    // From script: if that click closed the panel, no Cancel is left to tap.
-    await cdp.evaluate(`${SHADOW}.querySelector('.composer .cancel')?.click()`);
-    await settle();
-  }
-  await tap(done);
-  await look('done');
-  if (width > 1100) {
-    // Done, Esc and the FAB's X each close over a typed draft; opening the
-    // element again brings it back.
-    await tap(fab);
-    await look('reentered');
-    await tap(el('low'));
-    await look('reopened');
     await escape();
     await look('escaped');
-    await tap(el('low'));
-    await look('reopenedEsc');
     await tap(fab);
-    await tap(fab);
-    await tap(el('low'));
-    await look('reopenedX');
-    // Done while that draft is posting. A post that fails comes back as its
-    // card, marked; one that lands leaves nothing to post twice.
-    await cdp.evaluate('window.__hold = true');
-    await enter();
-    await tap(done);
-    await look('donePosting');
-    await cdp.evaluate('window.__release(false)');
-    await settle();
-    await look('afterFailed');
-    await tap(fab);
-    await tap(`${SHADOW}.querySelector('.composer .submit')`);
-    await tap(done);
-    await cdp.evaluate('window.__release(true)');
-    await settle();
-    await tap(fab);
-    await tap(el('low'));
-    await look('afterPending');
-    // Words kept on two elements, then a tap from one to the other: each card
-    // shows its own, and the words it leaves wait on theirs.
-    await cdp.evaluate('scrollTo(0, 0)');
-    await settle();
-    await tap(el('narrow'));
-    await type('Ferry note');
-    await escape();
-    await tap(el('wide'));
-    await type('Timetable note');
-    await escape();
-    await tap(el('narrow'));
-    await tap(el('wide'));
-    await look('switched');
-    await tap(el('narrow'));
-    await look('switchedBack');
-    // Two quick posts on an element low on the screen: the second card and
-    // the first one's saved card stack, and so do the two saved cards.
-    await escape();
-    await cdp.evaluate('window.__hold = false');
-    await cdp.evaluate(`scrollTo(0, document.getElementById('low').offsetTop - ${height} + 55)`);
-    await settle();
-    await tap(el('low'));
-    await type('Lot A');
-    await enter();
-    await tap(el('low'));
-    await type('Lot B');
-    await look('lowOpen');
-    await enter();
-    await look('lowTwice');
-    // An element taller than the screen, whose card has nowhere clear to go.
-    await cdp.evaluate(`scrollTo(0, document.getElementById('tall').offsetTop - 100)`);
-    await settle();
-    await tap(el('tall'));
-    await look('onTall');
-    await tap(done);
+    await look('reentered');
+    await tap(cue);
+    await offButtons();
+    await look('closedX');
   }
   return { width, height, looks };
 }

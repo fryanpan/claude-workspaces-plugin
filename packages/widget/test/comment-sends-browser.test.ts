@@ -1,6 +1,6 @@
 /**
  * A comment that is slow to send, in a real browser against a real server, at
- * 1180x820 and 430x932: the reader goes on commenting, and each comment is
+ * 1180x820 and 430x932: the reader goes on to another comment, and each is
  * stored once, on the element it was typed on.
  *
  * On a phone, one comment reached the server as three, on three elements: a
@@ -48,7 +48,7 @@ describe.skipIf(CHROME === null)('a comment that is slow to send', () => {
       return got;
     };
 
-    it(`at ${width}, a tap elsewhere opens an empty box, and the comment lands once where it was typed`, () => {
+    it(`at ${width}, another comment started while it sends opens an empty box, and the comment lands once where it was typed`, () => {
       const { box, kept, landed, both } = run().elsewhere;
       expect(box, 'the box the tap opened').toBe('');
       expect(landed).toEqual([[WORDS, 'title']]);

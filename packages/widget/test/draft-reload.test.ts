@@ -30,7 +30,7 @@ const SPAWN_MS = 230_000;
 const CASE_MS = 60_000;
 
 /** A page showing the comment open on the heading, and the edit unsent. */
-const kept: Shown = { mode: true, open: true, text: COMMENT, on: HEADING, lede: EDITED, bars: 1 };
+const kept: Shown = { mode: false, open: true, text: COMMENT, on: HEADING, lede: EDITED, bars: 1 };
 
 let r: Reading | null = null;
 const reading = (): Reading => {

@@ -143,40 +143,39 @@ describe('widget', () => {
     expect(document.body.classList.contains('cfw-feedback-mode')).toBe(false);
   });
 
-  /**
-   * The point of a MODE over a one-shot picker: several comments in a row
-   * without re-arming. A tap opens the composer immediately; cancelling (or
-   * posting) leaves the mode armed for the next tap.
-   */
-  it('a click in feedback mode opens the composer and the mode survives it', async () => {
+  /** One press of the button is one comment: the pick ends the arming, and
+   *  the next tap on the page belongs to the page. */
+  it("a pick opens the composer and the next tap is the page's", async () => {
     const mod = await importWidget();
     const el = mod.FeedbackWidget.init({ workspaceId: 'w-1', docId: 't-multi', user: 'bryan' });
     const root = el.shadowRoot!;
     const target = document.getElementById('hello') as HTMLElement;
     // happy-dom has no layout, so hit-testing by coordinates needs a stub.
     document.elementFromPoint = () => target;
-    (root.querySelector('.fab') as HTMLButtonElement).click();
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 10, clientY: 10 }));
+    const tap = (): PointerEvent => {
+      const ev = new PointerEvent('pointerup', { clientX: 10, clientY: 10, cancelable: true });
+      window.dispatchEvent(ev);
+      return ev;
+    };
+    const fab = root.querySelector('.fab') as HTMLButtonElement;
+    fab.click();
+    expect(tap().defaultPrevented, 'CONTROL: the pick is taken from the page').toBe(true);
     const composer = root.querySelector('.composer') as HTMLElement;
-    expect(composer).toBeTruthy();
     // This width is the phone face, which names no element in the panel —
     // the outline on the element does that. What the tap must open is a field.
     expect(composer.querySelector('textarea')).toBeTruthy();
     expect(target.style.outline, 'the tapped element is the one outlined').toContain('solid');
-    // Cancel the comment — the mode stays armed for the next click.
     (composer.querySelector('.cancel') as HTMLButtonElement).click();
     expect(root.querySelector('.composer')).toBeNull();
-    expect(document.body.classList.contains('cfw-feedback-mode')).toBe(true);
-    // A second tap composes again without touching the FAB.
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 10, clientY: 10 }));
+    expect(tap().defaultPrevented).toBe(false);
+    expect(root.querySelector('.composer')).toBeNull();
+    // Escape, once, ends a comment too.
+    fab.click();
+    tap();
     expect(root.querySelector('.composer')).toBeTruthy();
-    // Escape with a composer open dismisses the composer, not the mode …
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(root.querySelector('.composer')).toBeNull();
-    expect(document.body.classList.contains('cfw-feedback-mode')).toBe(true);
-    // … and the next Escape exits the mode.
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    expect(document.body.classList.contains('cfw-feedback-mode')).toBe(false);
+    expect(tap().defaultPrevented).toBe(false);
   });
 
   it('a refused post keeps the composer, the text, and says what happened', async () => {
@@ -221,7 +220,7 @@ describe('widget', () => {
     expect(root.querySelector('.composer-err')).toBeTruthy();
   });
 
-  it('a click on the widget host in feedback mode is left alone', async () => {
+  it('a click on the widget host with a pick armed is left alone', async () => {
     const mod = await importWidget();
     const el = mod.FeedbackWidget.init({ workspaceId: 'w-1', docId: 't-chrome', user: 'bryan' });
     const root = el.shadowRoot!;
@@ -280,8 +279,8 @@ describe('widget', () => {
       expect(hostSeen).toEqual([]);
       // Positive control — the shield is scoped to the widget's inputs: the
       // same keystroke outside the composer still reaches the host's
-      // shortcut, even with feedback mode still armed.
-      expect(document.body.classList.contains('cfw-feedback-mode')).toBe(true);
+      // shortcut, even with the composer still open.
+      expect(ta.isConnected).toBe(true);
       type(document.body, ' ');
       expect(hostSeen).toEqual([' ']);
     } finally {

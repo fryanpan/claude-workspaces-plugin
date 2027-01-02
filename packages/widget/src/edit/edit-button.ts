@@ -36,8 +36,8 @@ const PENCIL =
 /**
  * Third in the stack: the FAB at 18px, the mic at 74px, the pencil at 126px,
  * the same column as the mic. It folds away wherever the stack's own buttons
- * do — comment mode, the thread panel, the phone face's bottom panel — and
- * while its own mode is on it is the button that leaves it (`.open`).
+ * do — a comment being placed or written, the thread panel, the phone face's
+ * bottom panel — and while its own mode is on it is the button that leaves it (`.open`).
  */
 export const EDIT_BUTTON_CSS = [
   '.fab-edit{position:fixed;right:max(20px,calc(env(safe-area-inset-right) + 2px));margin-right:var(--cw-edge);bottom:calc(var(--cw-vv-bottom) + var(--cw-dock-h) + max(126px,calc(env(safe-area-inset-bottom) + 126px)));width:44px;height:44px;border-radius:50%;background:#fff;color:#2e7dd7;border:1px solid #d1d5da;cursor:pointer;box-shadow:0 3px 9px rgba(0,0,0,.18);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:0}',
@@ -46,7 +46,7 @@ export const EDIT_BUTTON_CSS = [
   '.fab-edit.open{background:#1b1f23;border-color:#1b1f23;color:#fff}',
   '.fab-edit.open .fab-icon-pencil{display:none}',
   '.fab-edit.open .fab-icon-close{display:block}',
-  '.fab.open~.fab-edit,.panel.open~.fab-edit,.fab-edit:has(~.quick),.quick~.fab-edit{display:none}',
+  '.fab.open~.fab-edit,.panel.open~.fab-edit,.fab-edit:has(~.quick),.quick~.fab-edit,.fab-edit:has(~.composer),.composer~.fab-edit{display:none}',
 ].join('');
 
 function appendScript(src: string): Promise<EditChunk> {
