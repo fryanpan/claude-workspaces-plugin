@@ -420,7 +420,7 @@ ${TURNSTILE_SCRIPT}`;
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set your password</title></head>
-<body style="font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh;">
+<body style="font-family: system-ui, sans-serif; -webkit-text-size-adjust: 100%; display: grid; place-items: center; min-height: 90vh;">
 <main><h1 style="font-size: 1.4rem;">Set your password</h1>
 ${body}
 </main></body></html>`;

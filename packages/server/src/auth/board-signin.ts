@@ -446,7 +446,7 @@ function signInPage(query: URLSearchParams, siteKey: string | null, viaBroker: b
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in</title></head>
-<body style="font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh;">
+<body style="font-family: system-ui, sans-serif; -webkit-text-size-adjust: 100%; display: grid; place-items: center; min-height: 90vh;">
 <main style="text-align: center;">
 <h1 style="font-size: 1.4rem;">${again ? 'Sign in again to continue' : 'Sign in to Claude Workspaces'}</h1>
 <form method="post" action="${SIGNIN_GOOGLE_PATH}">

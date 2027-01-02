@@ -79,6 +79,10 @@ describe.skipIf(CHROME === null)("Home's bottom bar, and a workspace's navbar", 
     expect(r.phone.coachCards).toBe(0);
   }, 60_000);
 
+  it('tells Safari not to enlarge wrapped text, which Chrome never does', () => {
+    expect(r.phone.textSizeAdjust).toBe('100%');
+  }, 60_000);
+
   it('no widget control is drawn over a tab', () => {
     // CONTROL: all three controls were measured, so an empty list is a reading.
     expect(r.phone.controls).toBe(3);

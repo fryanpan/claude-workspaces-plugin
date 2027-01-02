@@ -55,7 +55,7 @@ function sharePage(title: string, heading: string, body: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} · Workspaces</title>
 <style>
-:root{color-scheme:light dark}
+:root{color-scheme:light dark;-webkit-text-size-adjust:100%}
 body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1c1e;background:#fff;
 margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:2rem 1.25rem}
 main{max-width:26rem}
