@@ -255,6 +255,10 @@ const DROPPED_RESPONSE = new Set([
  * in `Connection` is hop-by-hop by declaration and is dropped too. A
  * `Location` on the bound origin is moved under the app prefix, so a
  * trailing-slash redirect does not send the reader to their own loopback.
+ *
+ * A dev server that names no cache rule, as Python's `http.server` does not,
+ * would leave a browser to reuse a script for a tenth of its age, so a page
+ * reloaded for a new version of it (`app-page-live/`) would run the old one.
  */
 export function relayedResponseHeaders(from: Headers, origin: string, prefix: string): Headers {
   const declared = new Set(
@@ -269,6 +273,7 @@ export function relayedResponseHeaders(from: Headers, origin: string, prefix: st
     if (DROPPED_RESPONSE.has(name) || declared.has(name)) continue;
     out.append(k, name === 'location' ? relayedLocation(v, origin, prefix) : v);
   }
+  if (!out.has('cache-control') && !out.has('expires')) out.set('cache-control', 'no-cache');
   out.set('x-content-type-options', 'nosniff');
   return out;
 }

@@ -81,6 +81,8 @@ export interface ListenOptions {
 export interface AppVoice {
   /** What the server can do here. */
   readonly abilities: AppVoiceAbilities;
+  /** Speaking, listening or delivering words now: leaving the page cuts it off. */
+  readonly busy: boolean;
   /** Say `text`; resolves once it has been said, or stopped. */
   speak(text: string, opts?: SpeakOptions): Promise<{ stopped: boolean }>;
   /** Stop speaking now. */
@@ -135,6 +137,8 @@ export async function connectAppVoice(
   let abilities: AppVoiceAbilities = { voice: null, listen: false, say: false };
   const speaking = new Map<string, Pending<{ stopped: boolean }>>();
   const saying = new Map<string, Pending<number>>();
+  /** Lines received in full and still sounding. */
+  let playing = 0;
   let wantListen = false;
   let mic: AppVoiceMic | null = null;
 
@@ -155,7 +159,13 @@ export async function connectAppVoice(
         speaking.delete(m.id);
         if (!p) return;
         if (m.stopped || !env.player) p.resolve({ stopped: m.stopped });
-        else void env.player.drained().then(() => p.resolve({ stopped: false }));
+        else {
+          playing += 1;
+          void env.player.drained().then(() => {
+            playing -= 1;
+            p.resolve({ stopped: false });
+          });
+        }
         return;
       }
       case 'cut-in':
@@ -267,6 +277,10 @@ export async function connectAppVoice(
   return {
     get abilities() {
       return abilities;
+    },
+    get busy() {
+      if (closed) return false;
+      return wantListen || mic !== null || playing + speaking.size + saying.size > 0;
     },
     speak(text, opts) {
       const id = `s${++seq}`;

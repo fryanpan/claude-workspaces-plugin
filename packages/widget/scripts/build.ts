@@ -243,6 +243,9 @@ await build('iife', 'app-voice.js', 'app-voice/app-voice-entry.ts');
 // The app state client (`app-state/`): loaded only by an app that shares
 // state and views between its viewers.
 await build('iife', 'app-state.js', 'app-state/app-state-entry.ts');
+// An attached app's page, reloaded when its file changes: written by the
+// server into that page alone.
+await build('iife', 'app-live.js', 'app-live/app-live-entry.ts');
 
 writeFileSync(join(dist, 'BUILD_INFO.txt'), `built ${new Date().toISOString()}\n`);
 

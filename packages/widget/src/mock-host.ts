@@ -39,6 +39,7 @@
  *    (`mock-host-liveness.ts`), and closes it to the frame, whose widget then
  *    reconnects and syncs what it missed.
  */
+import { SEEDED_KEYS, SEED_NAME, SEEN_PREFIX as SEEN } from './frame-seed.ts';
 import { backInDoor } from './mock-door.ts';
 import { openFrame } from './mock-frame-address.ts';
 import { type WatchedSocket, isProbeAnswer, watchSocket } from './mock-host-liveness.ts';
@@ -55,14 +56,6 @@ import {
 import type { PcmCaptureOpts, PcmCaptureStart } from './voice/voice-audio.ts';
 import { micRefusal, startPcmCapture } from './voice/voice-audio.ts';
 
-/** The keys the frame's widget reads its identity from (`core/src/identity.ts`). */
-const SEEDED_KEYS = [
-  'feedback-user-name',
-  'feedback-anon-id',
-  'feedback-name-prompt-dismissed',
-  'cfw:showResolved',
-];
-
 const REFUSED = new TextEncoder().encode('{"error":"mock_relay_refused"}').buffer;
 
 /** The keys a frame may keep here (`draft-store.ts`), and how much of them:
@@ -74,8 +67,7 @@ const DRAFT_VALUE_MAX = 16 * 1024;
 const DRAFTS_PER_DOC = 50;
 const DRAFTS_TOTAL_MAX = 256 * 1024;
 const SHELVES = 'cw-frame-draft:';
-/** The one seen record a frame may keep here, and its size. */
-const SEEN = 'cfw:seen:';
+/** The size of the one seen record a frame may keep here. */
 const SEEN_MAX = 64 * 1024;
 
 /** What the host reaches for on the page: the window's own, handed in so a test can stand in. */
@@ -131,7 +123,7 @@ export function hostMock(env: HostEnv): void {
   // (`server/src/frame-host.ts`) has an origin of its own, and posts to this
   // one by name.
   seed['cw:board-origin'] = `${location.protocol}//${location.host}`;
-  frame.name = `cw-mock:${JSON.stringify(seed)}`;
+  frame.name = `${SEED_NAME}${JSON.stringify(seed)}`;
   const held = openFrame(frame, scope.workspaceId, location.hash ?? '', () => env.keep?.());
   placeholder.replaceWith(frame);
   // Laid out now, not when the stylesheets are in: a mock reads its size at once.

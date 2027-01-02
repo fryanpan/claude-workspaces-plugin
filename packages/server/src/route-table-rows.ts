@@ -898,7 +898,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
       'share-scope',
       '/workspaces/:ws/apps/:docId/*',
       'GET HEAD POST PUT PATCH DELETE',
-      'The app’s own pages and its own saves. A write is refused to a share-link visitor and to another origin by `appWriteRefusal` (`app-proxy.ts`). A websocket upgrade here is answered by `routes/upgrade-stream.ts` through `routes/app-socket.ts`, behind the same gate as the page.',
+      'The app’s own pages and its own saves. A write is refused to a share-link visitor and to another origin by `appWriteRefusal` (`app-proxy.ts`). A websocket upgrade here is answered by `routes/upgrade-stream.ts` through `routes/app-socket.ts`, behind the same gate as the page. A GET with `cw-watch=1` is the stream that page’s changes are sent on (`app-page-live/`).',
     ],
   ]),
 

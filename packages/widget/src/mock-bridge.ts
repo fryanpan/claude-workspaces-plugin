@@ -53,6 +53,7 @@
  * before anything the mock declares. The work is `installBridge`, handed the
  * frame's window so a test can hand it a stand-in.
  */
+import { noteOwnLink } from './app-live/own-link.ts';
 import { type Nest, nestOf } from './mock-nest.ts';
 import { linkHostPanel } from './mock-panel-link.ts';
 import { openLinkedThread } from './mock-thread-link.ts';
@@ -300,6 +301,7 @@ export function installBridge(window: Window & typeof globalThis, nestToken?: st
       const u = onBoard(String(url).replace(/^ws/, 'http'));
       // biome-ignore lint/correctness/noConstructorReturn: a socket to anywhere else is the real one
       if (!u) return new NativeWS(url, protocols) as unknown as RelayWS;
+      noteOwnLink(window, u);
       this.url = String(url);
       const asked = protocols === undefined ? [] : [protocols].flat();
       const port = open({ kind: 'ws', url: pathOf(u), protocols: asked });
@@ -394,6 +396,7 @@ export function installBridge(window: Window & typeof globalThis, nestToken?: st
       const u = onBoard(url);
       // biome-ignore lint/correctness/noConstructorReturn: a stream from anywhere else is the real one
       if (!u) return new NativeES(url, opts) as unknown as RelayES;
+      noteOwnLink(window, u);
       this.url = u.href;
       const port = open({ kind: 'sse', url: pathOf(u) });
       this.port = port;

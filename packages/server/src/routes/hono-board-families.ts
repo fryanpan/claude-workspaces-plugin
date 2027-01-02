@@ -258,6 +258,8 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
           scope: v.scope,
           visitor: Boolean(v.visitor),
           member: v.visitor && !v.boardAgent ? (v.gate.visitorHome?.signedInAs ?? null) : null,
+          shareId: v.gate.visitorShareId,
+          shareMember: v.gate.visitorMemberKey,
           mayMintAppVoice: v.mayMintAppVoice(),
           appStateReader: v.appStateReader,
           requestOrigin: v.requestOrigin,

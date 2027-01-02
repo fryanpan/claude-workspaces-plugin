@@ -312,6 +312,54 @@ fragment to the frame. Every answer at an app's address carries
 so the edge keeps no copy of an app's files, whatever the dev server said. What this does not carry
 behind a sign-in is in [security.md](security.md).
 
+**An open app page shows its file's new version by itself.** The dev server
+may say nothing when a file changes; Python's `http.server` does not. So while
+a reader has a page open, this server reads that page over loopback about every
+400ms and sends its version to the page, and the page reloads its own frame
+when that differs from the version it was served. `app-page-live/` is the
+server half and `packages/widget/src/app-live/` the page half, built as
+`app-live.js` and written into an app's page alone.
+
+- **The stream** is the page's own address with `cw-watch=1`, so it passes the
+  same gate, board scope and `upstreamUrl` check as the page, and the dev
+  server never sees the parameter. It carries `app.page` frames holding
+  digests only, goes to pages and never to an agent, and is closed while the tab is
+  hidden.
+- **One loop per page**, however many readers, stopped when the last one
+  leaves. At most 48 pages, 12 of one app and 6 of those by one share or
+  member; 1.5s and 1 MB per request; the next
+  check starts after the last has ended, and a slow or failing app is asked
+  less often, up to every 5s. A failed check changes nothing and is no outage.
+  A reader who joins is told by the next check, never from the last one.
+- **A check** is a HEAD while the app gives an `ETag` or a `Last-Modified`
+  older than two seconds, and otherwise a GET whose text is hashed
+  (`page-stamp.ts`). A new version is believed after a second equal reading
+  (`steady-stamp.ts`). A page that differs on every request never gives one,
+  so it is never reloaded, and after three differing pairs in a minute it is
+  not read again until its readers have left.
+- **Files:** the first six scripts and stylesheets the page's own tags name
+  under the app's prefix count as part of it. Data files, images, modules that
+  a module imports and stylesheets that a stylesheet imports do not, nor does
+  a page framed inside another page of the app or embedded in a doc. The page
+  takes the first reading of each as what it got, so a file saved between its
+  own load and that reading, under a second, is not noticed. A file whose dev
+  server names no cache rule goes out `no-cache`, so a reload fetches it again.
+- **A page with its own connection is left alone.** When it opens a websocket
+  or an event stream under the app's prefix, as Vite's client does, the bridge
+  notes it (`own-link.ts`) and `app-live.js` stops listening. What the
+  connection is for cannot be told, so one that only carries data counts too.
+- **The reload** keeps the address, the scroll and the open comment panel, in
+  `window.name` (`kept-place.ts`). It is a reload and not the swap a mock gets,
+  because a browser runs a module once per document. What the page's script
+  held in memory is lost. The scroll is held until the page has loaded and
+  stayed put, since a script that adds a line higher up moves it.
+- **A reader in the middle of something is asked.** With a comment being
+  placed or written, an edit open, the app's own voice in use, a field they
+  changed, the focus in a frame inside the page, or a page that objects to
+  being left, or after ten reloads in a minute, the page shows one line at the
+  top left, "This page changed.", with a Reload button. A page still there 5s
+  after it was told to go shows the line again and goes on listening.
+
 **A slow app request says whose time it was.** The log's `[timing]` line for a
 proxied request ends with the wait on the app's own server
 (`app-upstream-timing.ts`): `8005ms status=200 bytes=13133 app=7990ms (headers

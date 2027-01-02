@@ -31,7 +31,7 @@ export function readAsset(widgetDist: string | null, file: string): string | nul
 const HEAD_OPEN = /<head\b[^>]*>/i;
 
 /** One attribute's value off a tag, quoted either way or bare. */
-function attrOf(tag: string, name: string): string | null {
+export function attrOf(tag: string, name: string): string | null {
   const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
   return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null;
 }

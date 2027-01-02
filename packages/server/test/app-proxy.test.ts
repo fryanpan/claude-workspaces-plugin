@@ -197,10 +197,16 @@ describe('relayedResponseHeaders', () => {
     ]);
     const out = relayedResponseHeaders(from, ORIGIN, PREFIX);
     expect(Object.fromEntries(out)).toEqual({
+      'cache-control': 'no-cache',
       'content-type': 'text/css',
       etag: '"abc"',
       'x-content-type-options': 'nosniff',
     });
+  });
+
+  it("keeps the app's own cache rule", () => {
+    const own = new Headers({ 'cache-control': 'max-age=60' });
+    expect(relayedResponseHeaders(own, ORIGIN, PREFIX).get('cache-control')).toBe('max-age=60');
   });
 
   it('moves a redirect on the bound origin under the prefix', () => {

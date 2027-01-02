@@ -200,7 +200,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/agents/:agentId/heartbeat` | POST | `routes/workspace-attachments.ts` | trusted-local |  |
 | `/workspaces/:ws/apps` | POST | `routes/apps.ts` | trusted-local |  |
 | `/workspaces/:ws/apps/:docId` | GET, HEAD, POST | `routes/apps.ts` | share-scope | The POST is the waiting page’s “Ask again”: no input, a fixed notice to the agent already told, one per outage per two minutes (`AppOutages.askAgain`). |
-| `/workspaces/:ws/apps/:docId/*` | GET, HEAD, POST, PUT, PATCH, DELETE | `routes/apps.ts` | share-scope | The app’s own pages and its own saves. A write is refused to a share-link visitor and to another origin by `appWriteRefusal` (`app-proxy.ts`). A websocket upgrade here is answered by `routes/upgrade-stream.ts` through `routes/app-socket.ts`, behind the same gate as the page. |
+| `/workspaces/:ws/apps/:docId/*` | GET, HEAD, POST, PUT, PATCH, DELETE | `routes/apps.ts` | share-scope | The app’s own pages and its own saves. A write is refused to a share-link visitor and to another origin by `appWriteRefusal` (`app-proxy.ts`). A websocket upgrade here is answered by `routes/upgrade-stream.ts` through `routes/app-socket.ts`, behind the same gate as the page. A GET with `cw-watch=1` is the stream that page’s changes are sent on (`app-page-live/`). |
 | `/workspaces/:ws/attachments` | GET, POST | `routes/workspaces-create-read.ts` | trusted-local |  |
 | `/workspaces/:ws/attachments/:setId` | DELETE | `routes/archive.ts` | trusted-local |  |
 | `/workspaces/:ws/attachments/:setId` | GET | `routes/shell-static.ts` | share-scope |  |
