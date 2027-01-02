@@ -1100,6 +1100,9 @@ function renderLandingArtifact(a: LandingArtifact): string {
  */
 export const LANDING_CSS = `
 *{box-sizing:border-box}
+/* Safari on an iPhone enlarges wrapped text in a wide block unless told not to,
+   so a two-line row would outsize the one-line row beside it. */
+html{-webkit-text-size-adjust:100%}
 /* The page's colors by the job each does, so a second theme redefines these
    and no rule. The goal rows, other servers' boards, the bottom bar, the
    inbox and a member's own page read them too. Named --home-* because the

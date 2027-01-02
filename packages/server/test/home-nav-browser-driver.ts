@@ -104,6 +104,8 @@ export interface HomeNavReading {
     overTabs: string[];
     /** CONTROL: the three controls were found, so an empty list is a reading. */
     controls: number;
+    /** Whether Safari may enlarge Home's wrapped text: '100%' is no. */
+    textSizeAdjust: string;
     /** A text field's blur on Home loaded as a home-screen app. */
     blur: BlurReading;
   };
@@ -399,6 +401,9 @@ async function main(): Promise<void> {
     const boxesAfter = await boxes();
     const homeCoachCards = await ev<number>(`document.querySelectorAll('.coach-card-host').length`);
     const homeHits = await hits();
+    const textSizeAdjust = await ev<string>(
+      `getComputedStyle(document.body).getPropertyValue('-webkit-text-size-adjust')`,
+    );
 
     step('phone: the widget beside the bar');
     const seated = await waitFor(
@@ -470,6 +475,7 @@ async function main(): Promise<void> {
         controls: seated.controls,
         blur,
         hits: homeHits,
+        textSizeAdjust,
       },
       desktop,
       workspace1000,

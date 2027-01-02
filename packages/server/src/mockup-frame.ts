@@ -344,7 +344,7 @@ export function renderMockHost(args: {
     (args.headTags ?? '') +
     hostScript +
     styles +
-    '<style>html,body{margin:0;height:100%;overflow:hidden;background:var(--cw-bar-page)}' +
+    '<style>html,body{margin:0;height:100%;overflow:hidden;background:var(--cw-bar-page);-webkit-text-size-adjust:100%}' +
     `iframe{border:0;width:100%;height:calc(100% - ${BAR_H}px);display:block}${BAR_STYLE}${boardLink.style}</style></head><body>` +
     boardLink.anchor +
     BAR(title) +
