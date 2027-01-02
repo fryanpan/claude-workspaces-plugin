@@ -191,6 +191,33 @@ describe('a comment the reader went on from', () => {
     expect(field(card).value).toBe(FIRST);
   });
 
+  for (const answer of ['land', 'refuse'] as const) {
+    it(`leaves a pick armed during the send armed when the answer is: ${answer}`, async () => {
+      const el = await mounted();
+      const card = write(el, 'title', FIRST);
+      press(card, '.submit');
+      await passes(0);
+      enterFeedbackMode(el);
+      expect(card.isConnected, 'CONTROL: still sending, on the page').toBe(true);
+      sends[0]?.[answer]();
+      await passes(0);
+      expect(card.isConnected).toBe(answer === 'refuse');
+      expect(el.feedbackMode).toBe(true);
+      expect(document.body.classList.contains('cfw-feedback-mode')).toBe(true);
+      expect(el.shadow.querySelector('.picker-banner')).not.toBeNull();
+      if (answer === 'land') expect(document.getElementById('title')?.style.outline).toBe('');
+
+      document.elementFromPoint = () => document.getElementById('lede');
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: 40, clientY: 40 }));
+      const open = el.shadow.querySelectorAll<HTMLElement>('.composer');
+      expect(open).toHaveLength(1);
+      expect(open[0]).not.toBe(card);
+      expect(field(open[0] as HTMLElement).value).toBe('');
+      // A refused comment waits whole on its own element.
+      if (answer === 'refuse') expect(field(write(el, 'title', FIRST))).toBe(field(card));
+    });
+  }
+
   it('leaves the comment being written alone when it lands', async () => {
     const el = await mounted();
     press(write(el, 'title', FIRST), '.submit');
