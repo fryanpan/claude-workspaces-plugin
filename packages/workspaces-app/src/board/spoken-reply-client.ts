@@ -411,6 +411,7 @@ export function createSpokenReply(opts: SpokenReplyOpts): SpokenReply {
         }
         turn.replyAt = now();
         turn.asking = m.asking;
+        turn.more = m.more === true;
         notes.reset();
         panel.reply({
           spoken: m.spoken,
@@ -449,7 +450,7 @@ export function createSpokenReply(opts: SpokenReplyOpts): SpokenReply {
         player.finish(() => {
           settle();
           const s = panel.state();
-          if (s === 'speaking') panel.setState('done');
+          if (s === 'speaking') panel.setState(turn.more ? 'working' : 'done');
           else if (s === 'asking') panel.setState('waiting');
         });
         return;

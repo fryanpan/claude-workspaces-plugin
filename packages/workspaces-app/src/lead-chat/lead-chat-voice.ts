@@ -113,7 +113,7 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
   let forwarding = false;
   /** The context the server holds for this question, as sent. */
   let sentContext = '';
-  /** Questions the lead took and has not answered yet. */
+  /** Questions the lead took and owes a result: a first reply settles none. */
   let awaiting = 0;
   /** The reader pressed stop: nothing more is said until they turn it on. */
   let hushed = false;
@@ -379,7 +379,8 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
   function onServer(m: SpokenServerMessage): void {
     // Counted while voice is off too: the socket a stop kept is waiting for it.
     if (m.type === 'reply' && m.route === 'agent' && !m.spoken) awaiting++;
-    if (m.type === 'reply' && m.route === LEAD_ANSWER) awaiting = Math.max(0, awaiting - 1);
+    if (m.type === 'reply' && m.route === LEAD_ANSWER && !m.more)
+      awaiting = Math.max(0, awaiting - 1);
     if (!on) {
       sayWhileOff(m);
       return;
@@ -411,11 +412,10 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
         if (st.phase === 'working') stillWorking();
         return;
       case 'audio-start':
-        // An answer said while listening: the mic hears the speaker, and
-        // none of it goes back as a question.
-        // The track is let go while it is said: with an echo-cancelled
-        // track live, iOS crackles everything the page plays (WebKit
-        // 326286). `listen` takes it back.
+        // An answer said while listening: the mic hears the speaker, and none
+        // of it goes back as a question. The track is let go while it is said:
+        // with an echo-cancelled track live, iOS crackles everything the page
+        // plays (WebKit 326286). `listen` takes it back.
         forwarding = false;
         doneWorking();
         mic.pause();

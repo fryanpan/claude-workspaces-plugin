@@ -16,6 +16,21 @@ export const COMPACTING = 'Compacting…';
 /** Starts the status while words are being heard. */
 export const HEARD = 'Heard: ';
 
+/** Nobody is talking yet. The lead may be at work meanwhile, having taken a
+ *  question and said so, and its result is said when it comes. */
+function listeningLine(m: LeadChatViewModel): string {
+  return hasWork(m) ? `Listening… ${working(m)}` : 'Listening…';
+}
+
+function working(m: LeadChatViewModel): string {
+  return `${m.lead?.name ?? 'Your lead'} is working on it`;
+}
+
+/** The lead's session has a message it has not answered. */
+function hasWork(m: LeadChatViewModel): boolean {
+  return m.messages.some((x) => x.role === 'person' && x.state === 'received');
+}
+
 /** One line of the bar. `live` is the words being heard, which grow at the
  *  end: the line keeps that end in view. */
 export interface BarLine {
@@ -57,7 +72,7 @@ export function barLines(m: LeadChatViewModel): BarLine[] {
   } else if (m.listening && m.paused && (m.voice ?? 'listening') === 'listening') {
     lines.push({ who: 'You', text: PAUSED, dim: true });
   } else if (m.listening && (m.voice ?? 'listening') === 'listening') {
-    lines.push({ who: 'You', text: m.heard || 'Listening…', dim: !m.heard, live: !!m.heard });
+    lines.push({ who: 'You', text: m.heard || listeningLine(m), dim: !m.heard, live: !!m.heard });
   } else if (lines.length === 0) {
     lines.push({ who: m.lead?.name ?? 'Your agents', text: 'Tap to open the chat', dim: true });
   }
@@ -69,18 +84,13 @@ export function statusLine(m: LeadChatViewModel): string {
   if (m.notice) return m.notice;
   const lead = m.lead?.name ?? 'Your lead';
   if (m.compacting && !(m.listening && m.heard)) return COMPACTING;
-  if (m.listening && m.voice === 'working') return `${lead} is working on it`;
+  if (m.listening && m.voice === 'working') return working(m);
   if (m.listening && m.voice === 'speaking') return `${lead} is answering`;
   if (m.listening && m.paused) return PAUSED;
-  if (m.listening) return m.heard ? `${HEARD}${m.heard}` : 'Listening…';
+  if (m.listening) return m.heard ? `${HEARD}${m.heard}` : listeningLine(m);
   const last = m.messages.at(-1);
-  if (last?.role === 'person' && last.state === 'sent') {
-    return `${lead} is working on it`;
-  }
-  if (m.messages.some((x) => x.role === 'person' && x.state === 'received')) {
-    return `${lead} is working on it`;
-  }
-  return '';
+  if (last?.role === 'person' && last.state === 'sent') return working(m);
+  return hasWork(m) ? working(m) : '';
 }
 
 /** Whether the status is the words being heard, which grow at the end. */

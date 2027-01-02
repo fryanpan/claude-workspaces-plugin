@@ -20,6 +20,8 @@ export interface Turn {
   turnEndAt: number | null;
   replyAt: number | null;
   asking: boolean;
+  /** The reply was the lead's first, and its result is still to come. */
+  more: boolean;
   timed: boolean;
   /** Measured at the first word, sent once the reply is over. */
   pending: SpokenTiming | null;
@@ -34,6 +36,7 @@ export function newTurn(fromChoice = false): Turn {
     turnEndAt: null,
     replyAt: null,
     asking: false,
+    more: false,
     timed: false,
     pending: null,
   };
