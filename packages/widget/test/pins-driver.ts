@@ -3,7 +3,7 @@
  * Comment pins on a mock, driven with real input in headless Chromium.
  *
  * Spawned by `widget-pins.test.ts`, which reads the JSON it prints. A
- * reviewer taps two spots in comment mode — white space on a container the
+ * reviewer taps two spots to comment on — white space on a container the
  * size of the page, and the words of a status chip — and posts on each. The
  * page is then loaded again, as a reload would, and the two anchors are put
  * back exactly as they were posted (through JSON, as the server stores them),

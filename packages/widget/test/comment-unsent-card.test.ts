@@ -107,11 +107,11 @@ async function unsent(el: FeedbackWidgetEl): Promise<HTMLElement> {
 describe('a comment the page gave up on', () => {
   it('goes from the page when one of its sends lands after all', async () => {
     const el = await mounted();
-    const card = await unsent(el);
+    await unsent(el);
     sends[0]?.land();
     await passes(0);
     expect(el.shadow.querySelector('.composer')).toBeNull();
-    expect(card.querySelector('.composer-err')).toBeNull();
+    expect(el.shadow.querySelector('.composer-err')).toBeNull();
     expect(draft(), 'nothing to bring back on a reload').toBeNull();
   });
 

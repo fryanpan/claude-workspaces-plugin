@@ -111,6 +111,8 @@ async function settle(): Promise<void> {
 
 describe('one comment at a time', () => {
   beforeEach(() => {
+    // Words a case leaves unsent would wait on their element in the next one.
+    sessionStorage.clear();
     document.body.innerHTML =
       '<main><button id="hello">Hello</button><button id="other">Goodbye</button></main>';
   });

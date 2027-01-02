@@ -36,8 +36,8 @@ const PENCIL =
 /**
  * Third in the stack: the FAB at 18px, the mic at 74px, the pencil at 126px,
  * the same column as the mic. It folds away wherever the stack's own buttons
- * do — a comment being placed or written, the thread panel, the phone face's bottom panel — and
- * while its own mode is on it is the button that leaves it (`.open`).
+ * do — a comment being placed or written, the thread panel, the phone face's
+ * bottom panel — and while its own mode is on it is the button that leaves it (`.open`).
  */
 export const EDIT_BUTTON_CSS = [
   '.fab-edit{position:fixed;right:max(20px,calc(env(safe-area-inset-right) + 2px));margin-right:var(--cw-edge);bottom:calc(var(--cw-vv-bottom) + var(--cw-dock-h) + max(126px,calc(env(safe-area-inset-bottom) + 126px)));width:44px;height:44px;border-radius:50%;background:#fff;color:#2e7dd7;border:1px solid #d1d5da;cursor:pointer;box-shadow:0 3px 9px rgba(0,0,0,.18);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:0}',

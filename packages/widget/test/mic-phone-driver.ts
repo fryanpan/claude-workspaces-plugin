@@ -8,7 +8,7 @@
  * - Whether the mic is still PAINTED once the phone face folds the floating
  *   buttons under the bottom panel. The fold is a `:has()` rule, and the mic
  *   wears `.fab-list` for its look and its place, so it was folding away with
- *   the thread list and comment mode had no mic at all at phone width.
+ *   the thread list and commenting had no mic at all at phone width.
  * - Where the hover label lands. It is an `::after` on the button, pushed left
  *   of it; long labels ran off the left edge of a 430-wide screen entirely.
  *   A pseudo-element has no node to measure, so its box is reconstructed from
