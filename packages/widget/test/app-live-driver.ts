@@ -252,7 +252,13 @@ async function main(): Promise<void> {
 
     step('write half a comment');
     await ready(frame);
-    await frame.eval('scrollTo(0, 0)');
+    // By wheel, as a reader would: a page just reloaded holds their place for
+    // a moment against its own scripts, and lets go when they scroll.
+    await once('the page wheeled to its top', async () => {
+      const at = { x: 600, y: 600, deltaX: 0, deltaY: -5000 };
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at });
+      return (await frame.eval('scrollY')) === 0 ? true : null;
+    });
     await typeComment(cdp, frame, COMMENT);
     site.put('/', page('three'));
     const held = {
