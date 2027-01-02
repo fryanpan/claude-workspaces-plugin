@@ -319,6 +319,8 @@ async function main(): Promise<void> {
       const moved = before.filter(([k, v]) => after.get(k) !== v).map(([k]) => k);
       menus.push({ page, width: s.width, moved, ...read });
       if (shots) {
+        // A tab behind another draws no frame to take.
+        await tab.send('Page.bringToFront');
         const shot = (await withTimeout(
           tab.send('Page.captureScreenshot', { format: 'png' }),
           15_000,

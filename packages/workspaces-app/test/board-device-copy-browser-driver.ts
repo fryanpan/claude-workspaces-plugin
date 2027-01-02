@@ -67,7 +67,7 @@ const PROBE = `(() => {
     setItem: (k, v) => { document.cookie = k + '=' + v + '; Path=/'; },
     removeItem: (k) => { document.cookie = k + '=; Max-Age=0; Path=/'; },
   };
-  window.__cwKept = kept;
+  window.__cwNotes = kept;
   localStorage.setItem('feedback-user-name', 'Alice');
   kept.setItem('cw-test-documents', String(Number(kept.getItem('cw-test-documents') ?? 0) + 1));
   const titles = ${JSON.stringify(TITLES)};
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
     const board = `${base}/workspaces/${ws}/tasks`;
     const shown = () => evaluate<string[]>('window.__cwHeld.shown()');
     const documents = async () =>
-      Number(await evaluate(`window.__cwKept.getItem('cw-test-documents')`));
+      Number(await evaluate(`window.__cwNotes.getItem('cw-test-documents')`));
     /** The copy of this board on the device: whose, and when it was written. */
     const kept = async (): Promise<{ who: string; savedAt: number } | null> => {
       const raw = await evaluate<string>(`new Promise((r) => {
@@ -232,8 +232,8 @@ async function main(): Promise<void> {
     /** Settings for the next document, from a page of the same origin. */
     const next = (who: string | null, hold: boolean) =>
       evaluate(`(() => {
-        ${who === null ? '' : `window.__cwKept.setItem('cw-test-who', ${JSON.stringify(who)});`}
-        window.__cwKept.setItem('cw-test-hold', ${hold ? "'1'" : "'0'"});
+        ${who === null ? '' : `window.__cwNotes.setItem('cw-test-who', ${JSON.stringify(who)});`}
+        window.__cwNotes.setItem('cw-test-hold', ${hold ? "'1'" : "'0'"});
       })()`);
     const settledAs = (who: string) =>
       until(`the page to know it is ${who}`, async () =>

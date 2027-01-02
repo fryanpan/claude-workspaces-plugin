@@ -293,7 +293,6 @@ export async function handleAuthShareRoutes(
     sharingGate,
     identities,
     emailCodes,
-    sessionRevocations,
     codeSender,
     requireEmailAuth,
     requireSignInToWrite,

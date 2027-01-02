@@ -55,7 +55,7 @@ export interface BoardChromeDeps {
    *  sign-in link's `next`, and reloads through it after a sign-out or a
    *  rename — this module is inside the boot, so it takes the injected one
    *  rather than reaching past it for the global. */
-  location: Pick<BootLocation, 'pathname' | 'search' | 'reload'>;
+  location: Pick<BootLocation, 'pathname' | 'search' | 'reload' | 'assign'>;
   /** The board, for the Connect your agent bar's reads. */
   workspaceId: string;
 }

@@ -14,6 +14,7 @@ import type { AcceptSync, FeedbackClient } from '@claude-workspaces/core';
 import * as decoding from 'lib0/decoding';
 import * as Y from 'yjs';
 import { trackDocAccess, typingAllowed } from './doc-access.ts';
+import type { WhoStorage } from './doc-cache-dbs.ts';
 import {
   type CachedDoc,
   type DocCacheStore,
@@ -98,6 +99,7 @@ export function startDocBoot(o: DocBootOptions): {
   const docs = cachedDocs({
     store,
     who,
+    storage: o.storage,
     readMeta: (docId) => {
       const early = docId === firstDocId ? firstMeta : null;
       firstMeta = null;
@@ -121,6 +123,8 @@ export interface CachedDocsOptions {
   store: DocCacheStore | null;
   /** The identity copies belong to, once the session has answered. */
   who: Promise<string>;
+  /** Where that identity is recorded (`persistDoc`). */
+  storage?: WhoStorage;
   /** Null when the server could not be read. */
   readMeta: (docId: string) => Promise<DocMeta | null>;
   /** The bytes the page's head asked for, if they are this doc's. Once. */
@@ -304,7 +308,7 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
         store,
         seededFrom: found.copy,
         whole: seed.serverStateIn,
-        storage: o.storage,
+        ...(o.storage ? { storage: o.storage } : {}),
         ...(o.page ? { page: o.page } : {}),
       });
       const mine = persistence;
