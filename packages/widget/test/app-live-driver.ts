@@ -10,14 +10,16 @@
  * request, and one that holds a stream of its own.
  *
  * Spawned by `app-live-browser.test.ts`, which reads the JSON it prints.
+ * `CW_BROWSER_SHOTS=<dir>` also writes the line at each size as a PNG.
  */
 // audit: no-text
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   Cdp,
+  drawn,
   launchChrome,
   pageSocketUrl,
   sleep,
@@ -33,6 +35,7 @@ import { startStaticSite } from '../../server/test/static-site-fixture.ts';
 import {
   COMMENT,
   SHADOW,
+  type Surface,
   frameSessions,
   frameSurface,
   markDocument,
@@ -48,8 +51,10 @@ import { buildWidget } from './frame-driver-kit.ts';
 /** What the page shows. */
 export interface Shown {
   words: string;
-  /** What the page's module script wrote, so it ran in this document. */
-  module: string;
+  /** What the page's own script wrote, so it ran in this document. A classic
+   *  script: the sandboxed frame gets a module only from a dev server that
+   *  sends CORS headers, which a plain file server does not. */
+  script: string;
   address: string;
   scroll: number;
   box: number;
@@ -79,13 +84,13 @@ const page = (words: string, script = '') =>
   `<!doctype html><html><head><meta charset="utf-8"><title>Harborlight</title>
 <style>body{margin:0;padding:40px 60px;font:16px/1.5 system-ui}#tall{height:3000px}
 #box{height:100px;overflow:auto}#box div{height:900px}</style>
-<script type="module" src="page.js"></script></head>
-<body><h1 id="title">${words}</h1><p id="module"></p>
+<script defer src="page.js"></script></head>
+<body><h1 id="title">${words}</h1><p id="script"></p>
 <div id="box"><div>Saltmarsh ferry times</div></div><div id="tall"></div>${script}</body></html>`;
 
 const SHOWN = `(() => ({
   words: document.getElementById('title').textContent,
-  module: document.getElementById('module').textContent,
+  script: document.getElementById('script').textContent,
   address: location.search + location.hash,
   scroll: Math.round(scrollY),
   box: Math.round(document.getElementById('box').scrollTop),
@@ -111,6 +116,33 @@ const LINE = `(() => {
 const RELOAD = `document.querySelector('[data-cw-page-changed]')?.shadowRoot.querySelector('button')`;
 const SAME = 'window.__cwBefore === 1';
 
+/** Press Reload. A first tap after the page is laid out anew can reach nothing
+ *  (`edit-mode-driver.ts` measured it), so one the button did not count is
+ *  made again. One it did count is not: a press that reloads nothing fails. */
+async function pressReload(cdp: Cdp, frame: Surface): Promise<void> {
+  await frame.eval(
+    `(() => { window.__presses = 0; ${RELOAD}.addEventListener('click', () => window.__presses++); })()`,
+  );
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    await drawn(cdp);
+    await tap(cdp, frame, RELOAD, 'the Reload button');
+    for (let i = 0; i < 20; i++) {
+      // Undefined once the reload has put a new document there.
+      if ((await frame.eval('window.__presses')) !== 0) return;
+      await sleep(50);
+    }
+    step(`tap ${attempt} on the Reload button did not reach it`);
+  }
+}
+
+async function shoot(cdp: Cdp, name: string): Promise<void> {
+  const dir = process.env.CW_BROWSER_SHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  const { data } = (await cdp.send('Page.captureScreenshot')) as { data: string };
+  writeFileSync(join(dir, `app-changed-${name}.png`), Buffer.from(data, 'base64'));
+}
+
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'app-live-'));
   let handle: ServerHandle | undefined;
@@ -118,7 +150,7 @@ async function main(): Promise<void> {
   let visits = 0;
   const site = startStaticSite({
     '/': page('one'),
-    '/page.js': `document.getElementById('module').textContent = 'ran: ' + document.getElementById('title').textContent;`,
+    '/page.js': `document.getElementById('script').textContent = 'ran: ' + document.getElementById('title').textContent;`,
     '/restless.html': () => page(`visit ${++visits}`),
     '/own.html': page('own one', '<script>new EventSource("stream")</script>'),
   });
@@ -200,7 +232,7 @@ async function main(): Promise<void> {
     const latencyMs = Math.round(performance.now() - t0);
     const after = await once('the page back where it was', async () => {
       const s = (await frame.eval(SHOWN)) as Shown | null;
-      return s && s.module !== '' && s.scroll === before?.scroll && s.box === 120 ? s : null;
+      return s && s.script !== '' && s.scroll === before?.scroll && s.box === 120 ? s : null;
     });
 
     step('write half a comment');
@@ -214,9 +246,11 @@ async function main(): Promise<void> {
       comment: (await frame.eval(COMPOSED)) as string | null,
     };
 
+    await shoot(cdp, '1180');
+
     step('take the reload, at a phone width');
     await size(430, 820);
-    if (held.line) await tap(cdp, frame, RELOAD, 'the Reload button');
+    if (held.line) await pressReload(cdp, frame);
     await showing('three');
     const comment = await once(
       'the comment back',
@@ -226,6 +260,7 @@ async function main(): Promise<void> {
     await watched('/');
     site.put('/', page('four'));
     const phone = { line: await line(), words: await words() };
+    await shoot(cdp, '430');
 
     step('a page that differs every time');
     await size(1180, 820);

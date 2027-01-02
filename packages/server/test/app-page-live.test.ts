@@ -156,7 +156,9 @@ describe("an attached app's open page and its file", () => {
       describe: 'the new version',
     });
     stream.close();
-    expect((await openPage('', local())).seen).toBe(next.stamp as string);
+    const again = await openPage('', local());
+    again.stream.close();
+    expect(again.seen).toBe(next.stamp as string);
     // The app was never asked the board's own question.
     expect(site.targets().filter((t) => t.includes('cw-'))).toEqual([]);
   });
@@ -220,13 +222,20 @@ describe("an attached app's open page and its file", () => {
   });
 
   it('refuses a path outside the app, and asks the app nothing', async () => {
+    // The earlier cases' checks have stopped, so a new request is this one's.
+    const quiet = async () => {
+      const was = site.targets().length;
+      await Bun.sleep(BOARD_TIMINGS.appPageMs * 4); // timed: a running loop would ask again
+      return site.targets().length === was;
+    };
+    await waitFor(quiet, { describe: 'the earlier checks to stop' });
     const before = site.targets().length;
     for (const path of ['%2e%2e/%2e%2e/api/share', '%2F%2F127.0.0.1/api', 'a%5C..%5Cb']) {
       const out = await listen(`${base}${prefix}${path}?cw-watch=1`, local());
       expect(out.status).toBeGreaterThanOrEqual(400);
       expect(out.isStream).toBe(false);
     }
-    expect(site.targets().length).toBe(before);
+    expect(site.targets().slice(before)).toEqual([]);
   });
 });
 

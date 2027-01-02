@@ -28,14 +28,22 @@ describe.skipIf(CHROME === null)("an app's open page and its file", () => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
     expect(r.status, r.stderr).toBe(0);
     reading = JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '') as Reading;
+    for (const line of r.stderr.split('\n')) {
+      if (/never:|did not reach/.test(line)) process.stderr.write(`${line}\n`);
+    }
     process.stderr.write(`[app-live] a change showed after ${reading.latencyMs} ms\n`);
   }, SUITE_MS);
 
   it('shows the new version, its scripts run, where the reader was', () => {
-    expect(reading.before).toMatchObject({ words: 'one', scroll: 900, box: 120 });
+    expect(reading.before).toMatchObject({
+      words: 'one',
+      script: 'ran: one',
+      scroll: 900,
+      box: 120,
+    });
     expect(reading.after, JSON.stringify(reading)).toEqual({
       words: 'two',
-      module: 'ran: two',
+      script: 'ran: two',
       address: '?a=1&cw-frame=1#map',
       scroll: 900,
       box: 120,
